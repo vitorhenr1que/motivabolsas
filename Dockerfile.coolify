@@ -4,8 +4,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 FROM base AS build
 COPY package.json package-lock.json ./
-COPY prisma ./prisma
-RUN --mount=type=cache,target=/root/.npm npm ci && npx prisma generate
+# Prisma downloads native engines outside the npm registry. Keep completed
+# downloads between attempts and run all install scripts before building.
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm --mount=type=cache,target=/root/.cache/prisma <<'SH'
+set -eu
+for attempt in 1 2 3; do
+  if PRISMA_SKIP_POSTINSTALL_GENERATE=1 npm rebuild --foreground-scripts; then
+    exit 0
+  fi
+  if [ "$attempt" -eq 3 ]; then exit 1; fi
+  sleep "$((attempt * 5))"
+done
+SH
 COPY . .
 ARG JWT_COOKIE_NAME
 ARG GOOGLE_CLIENT_ID
@@ -42,7 +53,7 @@ ARG CIRCLE_NODE_TOTAL
 RUN node <<'NODE'
 const fs=require('fs');const p='node_modules/next/dist/compiled/@next/font/dist/google/loader.js';let s=fs.readFileSync(p,'utf8');const old='.exec(googleFontFileUrl)[1]';if(!s.includes(old))throw Error('Google font loader changed: review patch');s=s.replace(old,'.exec(googleFontFileUrl)?.[1] || ({wOF2:"woff2",wOFF:"woff",OTTO:"otf"}[fontFileBuffer.toString("ascii",0,4)] || "ttf")');fs.writeFileSync(p,s);
 NODE
-RUN --mount=type=cache,target=/app/.next/cache NODE_OPTIONS=--max-old-space-size=4096 npm run build && test -s .next/BUILD_ID
+RUN --mount=type=cache,target=/app/.next/cache --mount=type=cache,target=/root/.cache/prisma NODE_OPTIONS=--max-old-space-size=4096 npm run build && test -s .next/BUILD_ID
 FROM base AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /app /app
