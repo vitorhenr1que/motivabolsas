@@ -1,8 +1,8 @@
 import { prisma } from "@/app/services/prisma";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma";
 
 export function assertAdminKey(secret_key: string) {
-  const secret = process.env.NEXT_PUBLIC_ADMIN_KEY;
+  const secret = process.env.ADMIN_KEY ?? process.env.NEXT_PUBLIC_ADMIN_KEY;
   if (!secret || secret !== secret_key) {
     return Response.json({ error: "Chave de Administrador Incorreta." }, { status: 400 });
   }

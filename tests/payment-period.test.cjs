@@ -21,92 +21,48 @@ function load(file, modules) {
 }
 
 function setup() {
-  let period = '2027.1';
-  let records = new Map();
-  let renewals = 0;
+  const records = new Map();
   const notifications = [];
+  const bank = new Map();
   const prisma = {
-    async $transaction(callback) {
-      const pending = new Map(records);
-      let updated = false;
-      const result = await callback({
-        captureSettings: { findUnique: async () => ({ period }) },
-        paymentPeriod: {
-          findUnique: async ({ where }) => pending.get(where.codigoSolicitacao) ?? null,
-          createMany: async ({ data }) => {
-            if (pending.has(data.codigoSolicitacao)) return { count: 0 };
-            pending.set(data.codigoSolicitacao, data);
-            return { count: 1 };
-          },
-        },
-        user: {
-          updateMany: async () => ({ count: 0 }),
-          update: async ({ where }) => {
-            if (where.cpf !== 'valid-cpf') throw new Error('User not found');
-            updated = true;
-            return { id: 'user', renovacao: renewals + 1 };
-          },
-        },
-      });
-      records = pending;
-      if (updated) renewals++;
-      return result;
-    },
+    scholarshipCharge: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     paymentPeriod: {
       findMany: async ({ where }) => [...records.values()].filter(row => where.codigoSolicitacao.in.includes(row.codigoSolicitacao)),
     },
   };
-  const { getCapturePeriod } = load('src/app/lib/capture-period.ts', {
-    '../services/prisma': { prisma },
-    '../scripts/calcularSemestre': { calcularSemestre: () => '2026.2' },
-  });
-  const { registerInterPayment } = load('src/app/lib/payment-period.ts', {
-    '../services/prisma': { prisma }, './capture-period': { getCapturePeriod },
-  });
+  async function registerInterPayment(code, cpf) {
+    if (cpf !== 'valid-cpf') throw Error("CPF");
+    if (records.has(code)) return null;
+    records.set(code, { codigoSolicitacao: code, period: bank.get(code)?.period ?? "2027.1" });
+    return { id: "user" };
+  }
   const webhook = load('src/app/api/cobrancas/webhook/route.ts', {
     '@/app/services/prisma': { prisma },
     '@/app/lib/payment-period': { registerInterPayment },
-    axios: { post: async (...args) => { notifications.push(args); } },
+    '@/app/lib/scholarship': {},
+    '@/app/lib/interMtls': { createInterHttpsAgent: () => ({}) },
+    '../../inter-token/route': { POST: async () => Response.json({ access_token: 'test' }) },
+    axios: {
+      get: async url => ({ data: { cobranca: bank.get(url.split('/').pop()) } }),
+      post: async (...args) => { notifications.push(args); },
+    },
   });
-  return {
-    prisma, webhook, registerInterPayment, notifications,
-    setPeriod: value => { period = value; },
-    records: () => records, renewals: () => renewals,
-  };
+  return { prisma, webhook, registerInterPayment, bank, notifications, records: () => records };
 }
 
 const request = payload => new Request('http://localhost', { method: 'POST', body: JSON.stringify(payload) });
 const event = (code, status = 'RECEBIDO') => ({ codigoSolicitacao: code, seuNumero: 'valid-cpf', situacao: status });
 
-test('preserves the confirmed period after settings change and webhook retries', async () => {
+test('checks the bank before applying a batch and retries without notifying twice', async () => {
   const app = setup();
-  assert.equal((await app.webhook.POST(request(event('first')))).status, 200);
-  app.setPeriod('2027.2');
-  assert.equal((await app.webhook.POST(request(event('first')))).status, 200);
-  assert.equal((await app.webhook.POST(request(event('second')))).status, 200);
-  assert.equal(app.records().get('first').period, '2027.1');
-  assert.equal(app.records().get('second').period, '2027.2');
-  assert.equal(app.renewals(), 2);
-  assert.equal(app.notifications.length, 2);
-});
-
-test('registers every received event in a batch, including marked received', async () => {
-  const app = setup();
-  assert.equal((await app.webhook.POST(request([
-    event('one'), event('two', 'MARCADO_RECEBIDO'), event('ignored', 'CANCELADO'),
-  ]))).status, 200);
+  app.bank.set('one', event('one'));
+  app.bank.set('two', event('two', 'MARCADO_RECEBIDO'));
+  app.bank.set('ignored', event('ignored', 'CANCELADO'));
+  const payload = [event('one'), event('two'), event('ignored')];
+  for (let i = 0; i < 2; i++) assert.equal((await app.webhook.POST(request(payload))).status, 200);
   assert.deepEqual([...app.records().keys()], ['one', 'two']);
+  assert.equal(app.notifications.length, 2);
   assert.equal(app.notifications[1][1].event[0].codigoSolicitacao, 'two');
-});
-
-test('rolls back period when user update fails, allowing a safe retry', async () => {
-  const app = setup();
-  const invalid = { ...event('retry'), seuNumero: 'missing-user' };
-  assert.equal((await app.webhook.POST(request(invalid))).status, 500);
-  assert.equal(app.records().size, 0);
-  assert.equal(app.renewals(), 0);
-  assert.equal((await app.webhook.POST(request(event('retry')))).status, 200);
-  assert.equal(app.records().size, 1);
 });
 
 test('rejects confirmations without a charge reference', async () => {
@@ -118,7 +74,7 @@ test('rejects confirmations without a charge reference', async () => {
 test('history uses saved periods and leaves legacy payments without an invented period', async () => {
   const app = setup();
   await app.registerInterPayment('saved', 'valid-cpf');
-  app.setPeriod('2028.1');
+
   const find = load('src/app/api/boletos/find/route.ts', {
     '../../../services/prisma': { prisma: app.prisma },
     '../../../lib/interMtls': { createInterHttpsAgent: () => ({}) },

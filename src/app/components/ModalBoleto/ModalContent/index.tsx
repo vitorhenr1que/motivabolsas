@@ -31,6 +31,7 @@ interface Pagador {
 }
 
 interface Cobranca {
+  period?: string | null;
   codigoSolicitacao: string;
   dataEmissao: string;
   dataSituacao: string;
@@ -172,7 +173,7 @@ export function ModalContent({ cpf, adminKey, sevenNextDays, twoMonthsAgo }: Mod
             <div className={styles.boletoCard}>
               <div className={styles.header}>
                 <div className={styles.codeGroup}>
-                  <span className={styles.label}>Código Solicitação</span>
+                  <span className={styles.label}>Código Solicitação · {item.cobranca.period ?? "Sem semestre identificado"}</span>
                   <span className={styles.value}>
                     <PiBarcode size={16} />
                     {item.cobranca.codigoSolicitacao}

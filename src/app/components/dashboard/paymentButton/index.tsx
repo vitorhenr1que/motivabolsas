@@ -36,6 +36,7 @@ export default function PaymentButton({ user, disabled, loading }: PaymentButton
 
             await api.post('/boletos/create', {
                 userId: user.id,
+                period: user.target,
                 interToken: access_token,
                 email: user.email,
                 ddd,
@@ -73,7 +74,7 @@ export default function PaymentButton({ user, disabled, loading }: PaymentButton
             ) : (
                 <>
                     <PiCreditCardBold />
-                    <span>Ativar minha Bolsa</span>
+                    <span>{user.renewal ? "Renovar para " + user.target : "Ativar minha bolsa"}</span>
                 </>
             )}
         </button>

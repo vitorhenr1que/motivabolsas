@@ -20,6 +20,7 @@ export function ButtonGenerate({ adminKey }: ButtonGenerateProps) {
         try {
             const response = await api.post('boletos/create', {
                 userId: modalUser?.id,
+                period: modalUser?.target,
                 secret_key: adminKey,
                 interToken: interToken,
                 email: modalUser?.email,
@@ -44,7 +45,7 @@ export function ButtonGenerate({ adminKey }: ButtonGenerateProps) {
         } catch (e: any) {
             setLoading(false)
             console.log(e)
-            return alert(`Erro: ${e.message}`)
+            return alert(`Erro: ${e.response?.data?.error || e.message}`)
         }
     }
     // async function handleClickGenerateBoleto(){

@@ -1,9 +1,10 @@
+import { present } from "@/app/lib/scholarship";
 
 import { prisma } from "@/app/services/prisma";
 import { cookies } from "next/headers";
 
 export async function POST(request: Request){
-    const {id} = await request.json()
+    const {id, period} = await request.json()
  try{
     const consulta = await prisma.user.findUnique({
         where: {
@@ -28,7 +29,7 @@ export async function POST(request: Request){
  
     })
 
-    return Response.json(consulta)
+    return Response.json(consulta ? (await present([consulta], period))[0] : null)
  }catch(e){
     return Response.json({error: 'Usuário Inválido'}, {status: 400})
  }

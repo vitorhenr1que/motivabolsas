@@ -1,5 +1,6 @@
+import { studentStatus } from "@/app/lib/scholarship";
 import { NextResponse } from 'next/server';
-import { getCapturePeriod } from '../../lib/capture-period';
+import { prisma } from "../../services/prisma";
 import {
     exportGoogleDocAsPDF,
     replaceTextsAndImagesInGoogleDoc,
@@ -21,7 +22,8 @@ export async function POST(request: Request) {
             dataAtual
         } = await request.json();
 
-        const capturePeriod = await getCapturePeriod();
+        const user = await prisma.user.findUniqueOrThrow({ where: { cpf }, select: { id: true } });
+        const capturePeriod = (await studentStatus(user.id)).target;
 
         // 1. Template do contrato
         const templateId = "1TkaZv_bzwoHmbG_n_5xGZnbODw1uStt8dtzJokLHOzk";

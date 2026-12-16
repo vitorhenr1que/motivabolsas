@@ -1,3 +1,4 @@
+import { currentCalendar, validPeriod } from "@/app/lib/scholarship";
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../services/prisma";
 import { deleteGoogleDoc } from "../../../../services/googleApisAuth";
@@ -25,8 +26,11 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
   }
 
   try {
+    const calendar = await currentCalendar();
+    const period = searchParams.get("period");
+    if (calendar.active && !validPeriod(period)) return NextResponse.json({ error: "Informe o semestre." }, { status: 400 });
     const contracts = await prisma.contract.findMany({
-      where: { userId },
+      where: { userId, period: calendar.active ? period : undefined },
       select: { id: true, pdfUrl: true },
     });
 
@@ -40,7 +44,7 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
       await tx.contractSignature.deleteMany({ where: { contractId: { in: contractIds } } });
       await tx.contractEvent.deleteMany({ where: { contractId: { in: contractIds } } });
       await tx.contract.deleteMany({ where: { id: { in: contractIds } } });
-      await tx.user.update({ where: { id: userId }, data: { firstPayment: false } });
+      if (!calendar.active) await tx.user.update({ where: { id: userId }, data: { firstPayment: false } });
     });
 
     const failedFileDeletions: string[] = [];

@@ -35,11 +35,12 @@ addresses: addressProps[]
 interface searchUserProps{
     searchUsers: userDataProps[] | undefined;
     setSearchUsers: React.Dispatch<React.SetStateAction<string | undefined>> | any;
+    period?: string;
     onlyPaid: boolean;
     adminKey: string;
 }
 
-export function SearchUser({searchUsers, setSearchUsers, onlyPaid, adminKey}: searchUserProps){
+export function SearchUser({searchUsers, setSearchUsers, onlyPaid, adminKey, period}: searchUserProps){
 
     const [loading, setLoading] = useState(false)
     const [searchTerm, setSearchTerm] = useState("")
@@ -50,6 +51,7 @@ export function SearchUser({searchUsers, setSearchUsers, onlyPaid, adminKey}: se
             
             const response = await api.post('find-users', {  
                 secret_key: adminKey,
+                period,
                 onlyPaid: onlyPaid,
                 name: searchTerm.toLowerCase()
             })

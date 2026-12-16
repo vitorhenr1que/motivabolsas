@@ -1,3 +1,4 @@
+import { present } from "@/app/lib/scholarship";
 
 import { prisma } from "@/app/services/prisma";
 import { cookies } from "next/headers";
@@ -28,7 +29,7 @@ export async function POST(request: Request){
  
     })
 
-    return Response.json(userinfo)
+    return Response.json(userinfo ? (await present([userinfo]))[0] : null)
  }catch(e){
     return Response.json({error: 'Usuário Inválido'}, {status: 400})
  }

@@ -20,6 +20,7 @@ interface User{
     email: string,
     id: string,
     name: string,
+    period?: string, review?: boolean,
     currentPayment: boolean,
     customerId: string,
     course: string,
@@ -35,7 +36,7 @@ export default function Consulta({params}: ParamsProps){
     useEffect(() => {
        async function findUser(){
         const response = await api.post('/consultar-usuario', {
-            id: params.id
+            id: params.id, period: new URLSearchParams(window.location.search).get("period")
         })
         setUser(response.data)
        }
@@ -48,7 +49,7 @@ export default function Consulta({params}: ParamsProps){
                     <div className={styles.status}>
                         <div className={styles.statusTexts}>
                             <strong>Status da Bolsa:</strong>
-                            <span className={!!user?.currentPayment ? styles.spanTrue :styles.spanFalse}>{!!user?.currentPayment ? "Ativo" : "Inativo"}</span>
+                            <span className={!!user?.currentPayment ? styles.spanTrue :styles.spanFalse}>{user.review ? "Em revisão" : user.currentPayment ? "Confirmada" : "Não confirmada"} {user.period}</span>
                         </div>
                         <div className={styles.statusCircle}>{user?.currentPayment ? <VscVerifiedFilled color="lightgreen" size={24}/> : <IoCloseCircleSharp color="#e43843" size={24}/>}
                         </div>

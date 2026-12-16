@@ -1,3 +1,4 @@
+import { studentStatus } from "@/app/lib/scholarship";
 
 import { prisma } from "@/app/services/prisma";
 import { cookies } from "next/headers";
@@ -33,7 +34,8 @@ export async function POST(request: Request){
  
     })
 
-    return Response.json(userinfo ? { ...userinfo, adminPreview: session.adminPreview === true } : null)
+    const state = userinfo && await studentStatus(userinfo.id);
+    return Response.json(userinfo ? { ...userinfo, ...(state?.activePeriod ? state : {}), adminPreview: session.adminPreview === true } : null)
  }catch(e){
     return Response.json({error: 'Usuário Inválido'}, {status: 400})
  }

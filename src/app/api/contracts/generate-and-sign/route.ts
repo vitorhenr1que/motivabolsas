@@ -1,6 +1,9 @@
+import { signedContractFor } from "@/app/lib/signed-contract";
+import { getSessionUser } from "../../../lib/auth";
+import { studentStatus } from "@/app/lib/scholarship";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import { getCapturePeriod } from "../../../lib/capture-period";
+
 import { prisma } from "../../../services/prisma";
 import {
   exportGoogleDocAsPDF,
@@ -45,12 +48,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "userId é obrigatório" }, { status: 400 });
     }
 
+    const session = await getSessionUser();
+    if (!session || session.userId !== userId || session.adminPreview) {
+      return NextResponse.json({ error: "Não autorizado." }, { status: 403 });
+    }
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 });
     }
 
-    const capturePeriod = await getCapturePeriod();
+
+    const signed = await signedContractFor(user.id);
+    if (signed) {
+      return NextResponse.redirect(new URL(`/api/contracts/${signed.id}/pdf`, request.url), 303);
+    }
+    const state = await studentStatus(user.id);
+    if (state.review || state.closed) return NextResponse.json({ error: "Período indisponível." }, { status: 409 });
+    const capturePeriod = state.target;
     const templateId = "1TkaZv_bzwoHmbG_n_5xGZnbODw1uStt8dtzJokLHOzk";
 
     let duracao = "0";
@@ -99,6 +113,7 @@ export async function POST(request: Request) {
     const contract = await prisma.contract.create({
       data: {
         userId: user.id,
+        period: capturePeriod,
         title: `Contrato - ${name} (FAZAG)`,
         version: 1,
         status: "SENT",

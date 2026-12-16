@@ -1,6 +1,7 @@
+import { currentCalendar, filters, present } from "@/app/lib/scholarship";
 import { prisma } from "@/app/services/prisma";
 import { assertAdminKey, buildCommonWhere, parsePaging, userSelect } from "../_utils";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma";
 
 function calcNovosPendentesWindow() {
   const now = new Date();
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
   if (authErr) return authErr;
 
   try {
+    const selection = filters(await currentCalendar(), body.period);
     const { take, skip, currentPage } = parsePaging(page);
 
     // Para "Novos pendentes" o período é FIXO pela regra do dashboard
@@ -35,7 +37,7 @@ export async function POST(request: Request) {
 
     const where: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: false,
+      ...selection.newPending,
       createdAt: { gte: start, lte: end },
     };
 
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
     ]);
 
     return Response.json({
-      users,
+      users: await present(users, body.period),
       totalItems,
       totalPages: Math.ceil(totalItems / take),
       currentPage,

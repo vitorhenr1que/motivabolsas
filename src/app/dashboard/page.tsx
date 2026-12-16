@@ -16,6 +16,8 @@ import { useUser } from "../components/contexts/user-provider";
 
 interface userDataProps {
     adminPreview?: boolean,
+    target?: string, activePeriod?: string, activePaid?: boolean,
+    review?: boolean, closed?: boolean, renewal?: boolean,
     birthDate: Date | null,
     cpf: string,
     createdAt: Date,
@@ -46,6 +48,7 @@ interface Pagador {
 }
 
 interface Cobranca {
+    period?: string;
     codigoSolicitacao: string;
     dataEmissao: string;
     dataSituacao: string;
@@ -142,12 +145,12 @@ export default function Dashboard() {
                 // Usuários que já fizeram o primeiro pagamento precisam ter um
                 // contrato disponível para assinatura. A API reaproveita um SENT
                 // existente, portanto acessos repetidos não duplicam contratos.
-                if (!userData.adminPreview && userData.firstPayment === true && !contractData.isSigned) {
+                if (!userData.review && !userData.closed && !userData.currentPayment && !userData.adminPreview && userData.firstPayment === true && !contractData.isSigned) {
                     try {
                         await api.post('/contracts/generate', {
                             name: userData.name,
                             cpf: userData.cpf,
-                            semestre_atual: getCurrentSemester(),
+                            semestre_atual: userData.target ?? getCurrentSemester(),
                             course: userData.course || "",
                             discount: getContractDiscount(userData),
                             dataAtual: new Date().toLocaleDateString("pt-BR"),
@@ -161,8 +164,8 @@ export default function Dashboard() {
                     }
                 }
 
-                if (userData && !userData.currentPayment && contractData.isSigned) {
-                    await checkUserBoletos(userData.cpf)
+                if (userData && !userData.review && !userData.closed && !userData.currentPayment && contractData.isSigned) {
+                    await checkUserBoletos(userData.cpf, userData.target)
                 }
 
             } catch (e: any) {
@@ -197,7 +200,7 @@ export default function Dashboard() {
         }
     }
 
-    const checkUserBoletos = async (cpf: string) => {
+    const checkUserBoletos = async (cpf: string, target?: string) => {
         try {
             setCheckingBoletos(true)
             const { access_token } = await getInterToken()
@@ -219,7 +222,8 @@ export default function Dashboard() {
             })
 
             // Inter V3 returns { cobrancas: [...] }
-            const cobrancasData = response.data?.cobrancas || []
+            const cobrancasData = (response.data?.cobrancas || []).filter(({ cobranca }: ApiResponse) =>
+                !target || (cobranca.period === target && cobranca.situacao === "A_RECEBER"))
             setBoletosList(cobrancasData)
 
             if (cobrancasData.length > 0) {
@@ -253,11 +257,12 @@ export default function Dashboard() {
         }
     }
 
-    async function handleDownloadComprovante() {
+    async function handleDownloadComprovante(period = user?.target) {
         if (!user) return
         setLoadingButton(true)
         try {
             const response = await api.post('/download-comprovante', {
+                period,
                 name: user?.name,
                 course: user?.course,
                 instituition: user?.instituition,
@@ -347,11 +352,17 @@ export default function Dashboard() {
                 {/* Main Action/Status Section */}
                 <section className={styles.heroSection}>
                     <div className={styles.statusCard}>
-                        {dashboardStatus === "paid" ? (
+                        {user?.activePaid && user.activePeriod && user.activePeriod !== user.target && !user.review && (
+                            <p>Bolsa vigente em {user.activePeriod} { !user.adminPreview &&
+                                <button className={styles.btnSecondary} onClick={() => handleDownloadComprovante(user.activePeriod)}>Baixar comprovante</button> }</p>
+                        )}
+                        {user?.review || user?.closed ? (
+                            <p>{user.review ? "Histórico em conferência. Nenhum novo pagamento é necessário agora." : "Renovações encerradas. Aguarde a próxima abertura."}</p>
+                        ) : dashboardStatus === "paid" ? (
                             <div className={`${styles.statusBadge} ${styles.active}`}>
                                 <PiCheckCircleFill className={styles.icon} />
                                 <div className={styles.texts}>
-                                    <strong>Status: Bolsa Ativa e Confirmada</strong>
+                                    <strong>Bolsa confirmada {user?.target && "para " + user.target}</strong>
                                     <span>Tudo certo! Você já é um aluno Motiva Bolsas.</span>
                                 </div>
                             </div>
@@ -359,7 +370,7 @@ export default function Dashboard() {
                             <div className={`${styles.statusBadge} ${styles.pending}`}>
                                 <PiWarningCircleFill className={styles.icon} />
                                 <div className={styles.texts}>
-                                    <strong>Status: Aguardando Contrato</strong>
+                                    <strong>{user?.renewal ? "Renovar para" : "Adesão"} {user?.target} · Aguardando contrato</strong>
                                     <span>Gere e assine seu contrato para liberar os boletos.</span>
                                 </div>
                             </div>
@@ -367,19 +378,19 @@ export default function Dashboard() {
                             <div className={`${styles.statusBadge} ${styles.pending}`}>
                                 <PiWarningCircleFill className={styles.icon} />
                                 <div className={styles.texts}>
-                                    <strong>Status: Aguardando Pagamento</strong>
+                                    <strong>{user?.renewal ? "Renovação" : "Adesão"} {user?.target} · Aguardando pagamento</strong>
                                     <span>Contrato assinado. Agora os boletos estão liberados.</span>
                                 </div>
                             </div>
                         )}
 
                         <div className={styles.actionContent}>
-                            {isPaid && !user?.adminPreview ? (
+                            {user?.review || user?.closed ? <Link href="/contato">Falar com a equipe</Link> : isPaid && !user?.adminPreview ? (
                                 <>
                                     <h3>O que eu devo fazer agora?</h3>
                                     <p>Sua bolsa está 100% garantida. Baixe seu comprovante oficial e apresente na {user?.instituition} no momento da sua matrícula para garantir o desconto de {displayDiscount}.</p>
                                     <div className={styles.actionButtons}>
-                                        <button className={styles.btnPrimary} onClick={handleDownloadComprovante}>
+                                        <button className={styles.btnPrimary} onClick={() => handleDownloadComprovante()}>
                                             {loadingButton ? <Loading /> : <><PiScrollBold /> Baixar Comprovante</>}
                                         </button>
                                         <Link href="/pagamentos" className={styles.btnSecondary}>
@@ -419,7 +430,7 @@ export default function Dashboard() {
                                                                 course: user.course || "",
                                                                 discount: displayDiscount
                                                             }}
-                                                            semestre_atual={getCurrentSemester()}
+                                                            semestre_atual={user?.target ?? getCurrentSemester()}
                                                             className={styles.btnPrimary}
                                                         />
                                                     </div>
@@ -488,7 +499,7 @@ export default function Dashboard() {
                                     ) : (
                                         <>
                                             <h3>Ação pendente: liberação da bolsa</h3>
-                                            <p>Contrato assinado com sucesso. Agora realize o pagamento da taxa semestral de adesão para ativar sua bolsa.</p>
+                                            <p>Contrato assinado com sucesso. Agora realize o pagamento da taxa semestral para ativar sua bolsa.</p>
 
                                             <div className={styles.actionButtons}>
                                                 <div className={styles.actionButtonSlot}>

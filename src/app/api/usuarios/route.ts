@@ -1,3 +1,4 @@
+import { present, filters, currentCalendar } from "@/app/lib/scholarship";
 import { prisma } from "../../services/prisma";
 
 function parseBool(v: any): boolean {
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
         const take = 10;
         const skip = take * pageNumber;
 
-        const whereCondition = onlyPaidBool ? { currentPayment: true } : {};
+        const whereCondition = onlyPaidBool ? filters(await currentCalendar(), body.period).paid : {};
 
         // Logs úteis (pode remover depois)
         console.log("POST /api/usuarios - params:", {
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
         const totalPages = Math.ceil(totalItems / take);
 
         return Response.json({
-            users,
+            users: await present(users, body.period),
             totalItems,
             totalPages,
             currentPage: pageNumber,

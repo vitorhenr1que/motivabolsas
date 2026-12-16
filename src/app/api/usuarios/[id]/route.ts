@@ -1,3 +1,4 @@
+import { present } from "@/app/lib/scholarship";
 import { prisma } from "../../../services/prisma";
 import { NextResponse } from "next/server";
 
@@ -71,7 +72,7 @@ export async function GET(
             );
         }
 
-        return NextResponse.json(user);
+        return NextResponse.json((await present([user]))[0]);
     } catch (error: any) {
         console.error(`GET /api/usuarios/${id} - ERRO:`, error);
         return NextResponse.json(
@@ -103,9 +104,6 @@ export async function PUT(
         name,
         email,
         phone,
-        currentPayment,
-        firstPayment,
-        renovacao,
         course,
         institution,
         discount,
@@ -164,9 +162,6 @@ export async function PUT(
                 name,
                 email,
                 phone,
-                currentPayment: parseBool(currentPayment),
-                firstPayment: parseBool(firstPayment),
-                renovacao: renovacao === null || renovacao === undefined ? null : Number(renovacao),
                 course,
                 instituition: institution,
                 discount: discount ? String(discount) : null,

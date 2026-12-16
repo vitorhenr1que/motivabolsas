@@ -67,6 +67,12 @@ export async function POST(req: Request) {
     });
     const periodsByCode = new Map(periods.map(item => [item.codigoSolicitacao, item.period]));
 
+    const charges = await prisma.scholarshipCharge.findMany({
+      where: { codigoSolicitacao: { in: cobrancas.map(item => item.cobranca.codigoSolicitacao) } },
+      select: { codigoSolicitacao: true, scholarship: { select: { period: true } } },
+    });
+    for (const charge of charges) if (charge.codigoSolicitacao) periodsByCode.set(charge.codigoSolicitacao, charge.scholarship.period);
+
     return Response.json({
       ...resp.data,
       cobrancas: cobrancas.map(item => ({

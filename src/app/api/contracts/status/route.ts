@@ -1,3 +1,5 @@
+import { signedContractFor } from "@/app/lib/signed-contract";
+import { studentStatus } from "@/app/lib/scholarship";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "../../../lib/auth";
 import { prisma } from "../../../services/prisma";
@@ -9,17 +11,7 @@ export async function GET() {
             return NextResponse.json({ error: "Nao autenticado" }, { status: 401 });
         }
 
-        const signedContract = await prisma.contract.findFirst({
-            where: { userId: session.userId, status: "SIGNED" },
-            orderBy: { signedAt: "desc" },
-            select: {
-                id: true,
-                status: true,
-                signedAt: true,
-                createdAt: true,
-            },
-        });
-
+        const signedContract = await signedContractFor(session.userId);
         if (signedContract) {
             return NextResponse.json({
                 hasContract: true,
@@ -28,8 +20,10 @@ export async function GET() {
             });
         }
 
+        const state = await studentStatus(session.userId);
+        const period = state.activePeriod ? state.target : undefined;
         const pendingContract = await prisma.contract.findFirst({
-            where: { userId: session.userId },
+            where: { period, userId: session.userId, status: "SENT" },
             orderBy: { createdAt: "desc" },
             select: {
                 id: true,

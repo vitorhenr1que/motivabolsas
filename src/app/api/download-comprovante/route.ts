@@ -1,3 +1,5 @@
+import { prisma } from "@/app/services/prisma";
+import { studentStatus, validPeriod } from "@/app/lib/scholarship";
 import { NextResponse } from 'next/server';
 import { calcularSemestre } from '../../scripts/calcularSemestre';
 import { calcularDesconto } from '../../scripts/calcularDesconto';
@@ -27,11 +29,22 @@ export async function POST(request: Request) {
   const baseUrl = url.origin;
 
   try {
-    const { newName, name, course, instituition, cpf, discount, createdAt, id } =
-      await request.json();
+    const body = await request.json();
+    const { newName, id } = body;
+    const state = await studentStatus(id);
+    const { name, course, instituition, cpf, discount, createdAt } = await prisma.user.findUniqueOrThrow({
+      where: { id }, select: { name: true, course: true, instituition: true, cpf: true, discount: true, createdAt: true },
+    });
+    if (state.review || !course || (!state.activePeriod && !state.currentPayment)) return NextResponse.json({ error: "Bolsa sem confirmação." }, { status: 409 });
+    const period = state.activePeriod ? (validPeriod(body.period) ? body.period : state.target) : calcularSemestre(new Date());
+    const confirmed = !state.activePeriod ? null : await prisma.scholarshipPeriod.findUnique({
+      where: { userId_period: { userId: id, period } }, select: { confirmedAt: true },
+    });
+    if (state.activePeriod && !confirmed?.confirmedAt) return NextResponse.json({ error: "Semestre não confirmado." }, { status: 409 });
     console.log('Curso: ', course, 'Desconto: ', discount)
+    const ies = instituition ?? '';
     const fileId =
-      instituition.toUpperCase() === "FAZAG"
+      ies.toUpperCase() === "FAZAG"
         ? "1BWGjxinMQS3CJIVGml3JI25CiFVxTcsCg7bKALDNBI4"
         : "1fh6VNGlWVydrYG1ePnzFH_89lSgt_o3thOzV_YfVna4";
 
@@ -60,22 +73,22 @@ export async function POST(request: Request) {
       throw new Error('Imagem do QR code não encontrada no modelo do comprovante.');
     }
     const qrCodeUrl = new URL('/api/qrcode', baseUrl);
-    qrCodeUrl.searchParams.set('text', new URL(`/consulta/${id}`, baseUrl).href);
+    qrCodeUrl.searchParams.set('text', new URL(`/consulta/${id}${state.activePeriod ? "?period=" + period : ""}`, baseUrl).href);
 
     // 3) Substituir textos e imagem
     await replaceTextsAndImagesInGoogleDoc(
       newFileId,
       [
-        { searchText: `{{DATA_PAGAMENTO}}`, replaceText: `${new Date().toLocaleDateString('pt-BR')}` },
+        { searchText: `{{DATA_PAGAMENTO}}`, replaceText: `${(confirmed?.confirmedAt ?? new Date()).toLocaleDateString("pt-BR", { timeZone: "America/Bahia" })}` },
         { searchText: `{{DATA_ATUAL}}`, replaceText: `${new Date().toLocaleDateString('pt-BR')}` },
         { searchText: `{{HORARIO_ATUAL}}`, replaceText: `${new Date().toLocaleTimeString('pt-BR')}` },
         { searchText: `{{NOME_ALUNO}}`, replaceText: `${name}` },
         { searchText: `{{CPF}}`, replaceText: `${cpf}` },
         { searchText: `{{CURSO}}`, replaceText: `${course.toUpperCase()}` },
         { searchText: `{{DESC}}`, replaceText: `${calcularDesconto(course, discount)}` },
-        { searchText: `{{IES}}`, replaceText: `${instituition}` },
-        { searchText: `{{PERIODO}}`, replaceText: calcularSemestre(new Date()) },
-        { searchText: `{{INGRESSO}}`, replaceText: calcularSemestre(createdAt) }
+        { searchText: `{{IES}}`, replaceText: ies },
+        { searchText: `{{PERIODO}}`, replaceText: period },
+        { searchText: `{{INGRESSO}}`, replaceText: state.admission ?? calcularSemestre(createdAt) }
       ],
       [
         {

@@ -24,6 +24,7 @@ interface UserProps {
     cpf: string;
     customerId: string; // Read-only
     createdAt: string | Date; // Read-only
+    targetPaid?: boolean; target?: string; review?: boolean; closed?: boolean;
     currentPayment: boolean; // Status da Bolsa
     firstPayment: boolean; // Contrato Assinado
     renovacao: number;
@@ -49,8 +50,6 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
     const [email, setEmail] = useState("");
     const [phone, setPhone] = useState("");
     const [renovacao, setRenovacao] = useState(0);
-    const [currentPayment, setCurrentPayment] = useState(false);
-    const [firstPayment, setFirstPayment] = useState(false);
     const [course, setCourse] = useState("");
     const [instituition, setInstituition] = useState("");
     const [discount, setDiscount] = useState("");
@@ -64,8 +63,6 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
             setEmail(user.email);
             setPhone(user.phone);
             setRenovacao(user.renovacao);
-            setCurrentPayment(user.currentPayment);
-            setFirstPayment(user.firstPayment);
             setCourse(user.course || "");
             setInstituition(user.instituition || "");
             setDiscount(user.discount || "");
@@ -107,9 +104,6 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                 name,
                 email,
                 phone,
-                renovacao,
-                currentPayment,
-                firstPayment,
                 course,
                 institution: instituition,
                 discount,
@@ -188,11 +182,11 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                                 />
                             </div>
                             <div className={styles.field}>
-                                <label>Renovação (Ciclo)</label>
+                                <label>Renovações</label>
                                 <input
                                     type="number"
                                     value={renovacao}
-                                    onChange={(e) => setRenovacao(Number(e.target.value))}
+                                    readOnly
                                 />
                             </div>
                         </div>
@@ -269,27 +263,21 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                             <PiWarningCircle /> Status do Sistema
                         </div>
 
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                            <div className={styles.checkboxField}>
-                                <input
-                                    type="checkbox"
-                                    id="active"
-                                    checked={currentPayment}
-                                    onChange={(e) => setCurrentPayment(e.target.checked)}
-                                />
-                                <label htmlFor="active">Ativo (Status da Bolsa)</label>
-                            </div>
-
-                            <div className={styles.checkboxField}>
-                                <input
-                                    type="checkbox"
-                                    id="contract"
-                                    checked={firstPayment}
-                                    onChange={(e) => setFirstPayment(e.target.checked)}
-                                />
-                                <label htmlFor="contract">Contrato Assinado</label>
-                            </div>
-                        </div>
+                        {user.review ? <p>Histórico em revisão. Confira os comprovantes antes de liberar cobranças.</p> :
+                            user.targetPaid ? <p>Pagamento confirmado para {user.target}.</p> : user.target && !user.closed ? <button type="button" disabled={loading} onClick={async () => {
+                                const operator = window.prompt("Nome do responsável pela baixa")
+                                if (!operator?.trim()) return
+                                const reason = window.prompt("Justificativa e referência do pagamento de " + user.target)
+                                if (!reason?.trim() || !window.confirm("Confirmar pagamento de " + user.name + " para " + user.target + "?")) return
+                                setLoading(true)
+                                try {
+                                    await api.put("update-payment", { id: user.id, period: user.target, operator, reason, secret_key: adminKey })
+                                    onSuccess()
+                                    onOpenChange(false)
+                                } catch (error: any) {
+                                    alert(error.response?.data?.error || "Falha ao confirmar pagamento.")
+                                } finally { setLoading(false) }
+                            }}>Registrar baixa manual de {user.target}</button> : <p>Sem campanha em aberto.</p>}
 
                         <div className={styles.actions}>
                             <button type="button" className={styles.cancelButton} onClick={() => onOpenChange(false)}>Cancelar</button>

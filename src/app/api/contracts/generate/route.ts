@@ -1,3 +1,5 @@
+import { signedContractFor } from "@/app/lib/signed-contract";
+import { studentStatus } from "@/app/lib/scholarship";
 import { NextResponse } from "next/server";
 import { prisma } from "../../../services/prisma";
 import {
@@ -7,7 +9,7 @@ import {
 } from "../../../services/googleApisAuth";
 import { sha256 } from "../../../lib/contract-signing";
 import { getSessionUser } from "../../../lib/auth";
-import { getCapturePeriod } from "../../../lib/capture-period";
+
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -31,7 +33,7 @@ export async function POST(request: Request) {
 
   try {
     const session = await getSessionUser();
-    if (!session) {
+    if (!session || session.adminPreview) {
       return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
     }
 
@@ -44,9 +46,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 });
     }
 
-    // ✅ 0) Idempotência: se já existe contrato pendente, reutiliza (evita estourar quota)
+    const signed = await signedContractFor(user.id);
+    if (signed) {
+      return NextResponse.json({
+        ok: true,
+        contractId: signed.id,
+        viewUrl: `/api/contracts/${signed.id}/pdf`,
+        pageUrl: `/contracts/${signed.id}`,
+        reused: true,
+        isSigned: true,
+      });
+    }
+    const state = await studentStatus(user.id);
+    if (state.review || state.closed) return NextResponse.json({ error: "Período indisponível." }, { status: 409 });
+    const capturePeriod = state.target;
     const existing = await prisma.contract.findFirst({
-      where: { userId: user.id, status: "SENT" },
+      where: { userId: user.id, status: "SENT", period: capturePeriod },
       orderBy: { createdAt: "desc" },
     });
 
@@ -60,7 +75,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const capturePeriod = await getCapturePeriod();
+
 
     // 1) Template do contrato
     const templateId = "1TkaZv_bzwoHmbG_n_5xGZnbODw1uStt8dtzJokLHOzk";
@@ -125,6 +140,7 @@ export async function POST(request: Request) {
     const contract = await prisma.contract.create({
       data: {
         userId: user.id,
+        period: capturePeriod,
         title: `Contrato - ${name} (FAZAG)`,
         version: 1,
         status: "SENT",

@@ -1,3 +1,5 @@
+import { signedContractFor } from "@/app/lib/signed-contract";
+import { studentStatus } from "@/app/lib/scholarship";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "../../../../services/prisma";
@@ -33,7 +35,7 @@ export async function POST(request: Request, ctx: { params: { id: string } }) {
     const contractId = ctx.params.id;
 
     const session = await getSessionUser();
-    if (!session) {
+    if (!session || session.adminPreview) {
         return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
     }
 
@@ -53,6 +55,14 @@ export async function POST(request: Request, ctx: { params: { id: string } }) {
 
     if (contract.status === "SIGNED") {
         return NextResponse.json({ ok: true, message: "Contrato já assinado" });
+    }
+    const signed = await signedContractFor(session.userId);
+    if (signed) {
+        return NextResponse.json({ ok: true, contractId: signed.id, message: "Aluno já possui contrato assinado." });
+    }
+    const state = await studentStatus(session.userId);
+    if (contract.status !== "SENT" || (state.activePeriod && (state.review || state.closed || contract.period !== state.target))) {
+        return NextResponse.json({ error: "Contrato indisponível para assinatura." }, { status: 409 });
     }
 
     const fileId = getGoogleDocId(contract.pdfUrl);

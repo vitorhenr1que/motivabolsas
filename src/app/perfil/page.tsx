@@ -44,6 +44,7 @@ interface UserProfile {
     course: string;
     instituition: string;
     discount: string | null;
+    activePaid?: boolean; activePeriod?: string;
     currentPayment: boolean;
     createdAt: string;
     addresses: Address[];
@@ -311,7 +312,7 @@ export default function Profile() {
 
     const firstLetter = userData.name.charAt(0).toUpperCase()
     const address = editForm.addresses?.[0] || userData.addresses?.[0]
-    const isPaid = userData.currentPayment
+    const isPaid = userData.activePaid ?? userData.currentPayment
 
     return (
         <DivDashboard>
@@ -335,7 +336,7 @@ export default function Profile() {
                             <h2>{userData.name.split(' ')[0]}</h2>
                             <div className={`${styles.statusBadge} ${isPaid ? styles.active : styles.pending}`} style={{ margin: '0.5rem 0' }}>
                                 {isPaid ? <PiCheckCircleFill /> : <PiWarningCircleFill />}
-                                <span>{isPaid ? "Bolsa Ativada" : "Aguardando Ativação"}</span>
+                                <span>{isPaid ? "Bolsa Ativada" : "Aguardando Ativação"} {userData.activePeriod}</span>
                             </div>
                             <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: '#94a3b8' }}>
                                 Membro desde {new Date(userData.createdAt).toLocaleDateString('pt-BR')}

@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output = "../src/generated/prisma"
 }
 
 datasource db {
@@ -10,6 +11,11 @@ datasource db {
 model CaptureSettings {
   id      String @id @default("global")
   period  String @db.VarChar(6)
+  activePeriod String? @db.VarChar(6)
+  renewalPeriod String? @db.VarChar(6)
+  renewalStarts DateTime?
+  activeStarts DateTime?
+  nextActive String? @db.VarChar(6)
 }
 
 model PaymentPeriod {
@@ -30,6 +36,8 @@ model User {
   customerId      String    @unique
   birthDate       DateTime?
   createdAt       DateTime  @default(now())
+  scholarshipReview Boolean @default(false)
+  scholarships ScholarshipPeriod[]
   currentPayment  Boolean   @default(false)
   firstPayment Boolean @default(false)
   studyFee        Decimal   @default(97.00) @db.Decimal(10, 2)
@@ -65,6 +73,7 @@ model Address {
 }
 
 model Contract {
+  period String? @db.VarChar(6)
   id            String   @id @default(uuid())
   userId        String
   title         String
@@ -147,4 +156,42 @@ enum ContractEventType {
   CONSENTED
   SIGNED
   REFUSED
+}
+
+model ScholarshipPeriod {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields:[userId], references:[id])
+  period String @db.VarChar(6)
+  kind ScholarshipKind
+  confirmedAt DateTime?
+  source String?
+  operator String?
+  reason String? @db.Text
+  charges ScholarshipCharge[]
+  @@unique([userId, period])
+  @@index([period, confirmedAt])
+}
+
+enum ScholarshipKind {
+  ADMISSION
+  RENEWAL
+}
+
+model ScholarshipCharge {
+  id String @id @default(uuid())
+  scholarshipId String
+  scholarship ScholarshipPeriod @relation(fields:[scholarshipId], references:[id])
+  openKey String? @unique
+  codigoSolicitacao String? @unique
+  createdAt DateTime @default(now())
+  due String @db.VarChar(10)
+  paidAt DateTime?
+  duplicate Boolean @default(false)
+}
+
+model PaymentReview {
+  codigoSolicitacao String @id
+  cpf String
+  createdAt DateTime @default(now())
 }

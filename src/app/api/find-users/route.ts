@@ -1,19 +1,21 @@
+import { present, filters, currentCalendar } from "@/app/lib/scholarship";
 
 import { prisma } from "@/app/services/prisma";
 import { cookies } from "next/headers";
 
 export async function POST(request: Request) {
-    const { secret_key, onlyPaid, name } = await request.json()
+    const { secret_key, onlyPaid, name, period } = await request.json()
 
     //Com paginação
-    const secret = process.env.NEXT_PUBLIC_ADMIN_KEY
-    if (secret === secret_key) {
+    const secret = process.env.ADMIN_KEY ?? process.env.NEXT_PUBLIC_ADMIN_KEY
+    if (secret && secret === secret_key) {
 
         try {
             if (onlyPaid === false) { // Se estiver desmarcado no site mande todos os usuários
                 console.log('entrou aq')
                 const userinfo = await prisma.user.findMany({
                     where: {
+                        ...(onlyPaid ? filters(await currentCalendar(), period).paid : {}),
                         OR: [
                             {
                                 name: {
@@ -52,11 +54,12 @@ export async function POST(request: Request) {
                     orderBy: { createdAt: "desc" },
                 });
                 console.log('Teste API find-users', userinfo)
-                return Response.json(userinfo)
+                return Response.json(await present(userinfo, period))
             }
             else {
                 const userinfo = await prisma.user.findMany({
                     where: {
+                        ...(onlyPaid ? filters(await currentCalendar(), period).paid : {}),
                         OR: [
                             {
                                 name: {
@@ -94,7 +97,7 @@ export async function POST(request: Request) {
                     }
                 })
                 console.log(userinfo)
-                return Response.json(userinfo)
+                return Response.json(await present(userinfo, period))
             }
 
         } catch (e) {

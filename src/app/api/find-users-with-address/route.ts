@@ -1,11 +1,12 @@
+import { present, filters, currentCalendar } from "@/app/lib/scholarship";
 import { prisma } from "@/app/services/prisma";
 
 export async function POST(request: Request) {
-    const { secret_key, onlyPaid, name } = await request.json();
+    const { secret_key, onlyPaid, name, period } = await request.json();
 
     const secret = process.env.ADMIN_KEY ?? process.env.NEXT_PUBLIC_ADMIN_KEY;
 
-    if (secret !== secret_key) {
+    if (!secret || secret !== secret_key) {
         return Response.json({ error: 'Chave de Administrador Incorreta.' }, { status: 400 });
     }
 
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
         };
 
         if (onlyPaid === true) {
-            whereCondition.currentPayment = true;
+            Object.assign(whereCondition, filters(await currentCalendar(), period).paid);
         }
 
         const users = await prisma.user.findMany({
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
             orderBy: { createdAt: "desc" },
         });
 
-        return Response.json(users);
+        return Response.json(await present(users, period));
 
     } catch (e: any) {
         console.error("POST /api/find-users-with-address - Erro:", e);

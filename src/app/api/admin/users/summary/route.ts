@@ -1,6 +1,7 @@
+import { currentCalendar, filters } from "@/app/lib/scholarship";
 import { prisma } from "@/app/services/prisma";
 import { assertAdminKey, buildCommonWhere } from "../_utils";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma";
 
 function calcNovosPendentesWindow() {
   const now = new Date();
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   if (authErr) return authErr;
 
   try {
+    const selection = filters(await currentCalendar(), body.period);
     // Filtros comuns (busca/uf/city/course)
     const commonWhere = buildCommonWhere({ search, uf, city, course });
 
@@ -45,30 +47,27 @@ export async function POST(request: Request) {
 
     const wherePaid: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: true,
+      ...selection.paid,
     };
 
     const whereNovos: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: true,
-      renovacao: 1,
+      ...selection.admission,
     };
 
     const whereRenovados: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: true,
-      renovacao: { gt: 1 },
+      ...selection.renewed,
     };
 
     const whereRenovadosPendentes: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: false,
-      renovacao: { gte: 1 },
+      ...selection.pending,
     };
 
     const whereNovosPendentes: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: false,
+      ...selection.newPending,
       createdAt: { gte: start, lte: end },
     };
 

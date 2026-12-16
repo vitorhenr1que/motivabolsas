@@ -10,6 +10,8 @@ function setup(images = ['qr-image']) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   });
   const modules = {
+    '@/app/services/prisma': { prisma: { user: { findUniqueOrThrow: async () => ({ name: 'Aluno', course: 'Enfermagem', instituition: 'FAZAG', cpf: 'test', discount: '40', createdAt: '2026-11-06' }) } } },
+    '@/app/lib/scholarship': { studentStatus: async () => ({ currentPayment: true }) },
     'next/server': { NextResponse: class extends Response {
       static json(data, options) { return Response.json(data, options); }
     } },

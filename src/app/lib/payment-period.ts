@@ -1,47 +1,138 @@
+import { Prisma } from "@/generated/prisma";
 import { prisma } from "../services/prisma";
-import { getCapturePeriod } from "./capture-period";
+import { studentStatus } from "./scholarship";
+
+async function lockStudent(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT id FROM User WHERE id = ${id} FOR UPDATE`;
+}
+
+async function enrollment(tx: Prisma.TransactionClient, userId: string, period: string) {
+  const earlier = await tx.scholarshipPeriod.findFirst({
+    where: { userId, period: { lt: period }, confirmedAt: { not: null } },
+  });
+  return tx.scholarshipPeriod.upsert({
+    where: { userId_period: { userId, period } },
+    create: { userId, period, kind: earlier ? "RENEWAL" : "ADMISSION" },
+    update: {},
+  });
+}
+
+export async function reserveCharge(userId: string, period: string, due: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockStudent(tx, userId);
+    const state = await studentStatus(userId, tx);
+    if (state.review || state.closed || state.currentPayment || state.target !== period) return null;
+    const row = await enrollment(tx, userId, period);
+    if (row.confirmedAt) return null;
+    const open = await tx.scholarshipCharge.findUnique({ where: { openKey: row.id } });
+    if (open) return null;
+    return tx.scholarshipCharge.create({ data: { scholarshipId: row.id, openKey: row.id, due } });
+  });
+}
+
+async function confirm(
+  tx: Prisma.TransactionClient,
+  row: { id: string; userId: string; period: string },
+  source: string,
+  operator?: string,
+  reason?: string,
+) {
+  const result = await tx.scholarshipPeriod.updateMany({
+    where: { id: row.id, confirmedAt: null },
+    data: { confirmedAt: new Date(), source, operator, reason },
+  });
+  if (!result.count) return null;
+  // A late payment can be older than an admission already recorded.
+  const first = await tx.scholarshipPeriod.findFirstOrThrow({
+    where: { userId: row.userId, confirmedAt: { not: null } },
+    orderBy: { period: "asc" },
+  });
+  await tx.scholarshipPeriod.updateMany({
+    where: { userId: row.userId, confirmedAt: { not: null }, period: { gt: first.period } },
+    data: { kind: "RENEWAL" },
+  });
+  await tx.user.updateMany({ where: { id: row.userId, renovacao: null }, data: { renovacao: 0 } });
+  const state = await studentStatus(row.userId, tx);
+  const user = await tx.user.update({
+    where: { id: row.userId },
+    data: {
+      currentPayment: !state.activePeriod || row.period === state.activePeriod ? true : undefined,
+      firstPayment: true,
+      renovacao: { increment: 1 },
+    },
+    select: {
+      id: true,
+      phone: true,
+      name: true,
+      course: true,
+      instituition: true,
+      cpf: true,
+      discount: true,
+      renovacao: true,
+      createdAt: true,
+      addresses: { select: { city: true } },
+    },
+  });
+  return { ...user, period: row.period, renovacao: state.activePeriod ? state.renovacao : user.renovacao };
+}
+
+export function manualPayment(id: string, period: string, operator: string, reason: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockStudent(tx, id);
+    const state = await studentStatus(id, tx);
+    if (!state.activePeriod || state.review || state.closed || state.target !== period) return null;
+    const open = await tx.scholarshipCharge.findFirst({
+      where: {
+        openKey: { not: null },
+        scholarship: { userId: id, period },
+      },
+    });
+    if (open) return null;
+    return confirm(tx, await enrollment(tx, id, period), "MANUAL", operator, reason);
+  });
+}
 
 export async function registerInterPayment(codigoSolicitacao: string, cpf: string) {
-  if (!codigoSolicitacao || !cpf) {
-    throw new Error("Pagamento sem codigoSolicitacao ou CPF.");
-  }
-
-  return prisma.$transaction(async (tx) => {
-    const existing = await tx.paymentPeriod.findUnique({ where: { codigoSolicitacao } });
-    if (existing) return null;
-
-    const period = await getCapturePeriod(tx);
-    const inserted = await tx.paymentPeriod.createMany({
-      data: { codigoSolicitacao, period },
-      skipDuplicates: true,
-    });
-    // Reenvios do mesmo evento preservam o período e não contam outra renovação.
-    if (inserted.count === 0) return null;
-
-    await tx.user.updateMany({
-      where: { cpf, renovacao: null },
-      data: { renovacao: 0 },
-    });
-
-    return tx.user.update({
-      where: { cpf },
-      data: {
-        currentPayment: true,
-        firstPayment: true,
-        renovacao: { increment: 1 },
-      },
-      select: {
-        id: true,
-        phone: true,
-        name: true,
-        course: true,
-        instituition: true,
-        cpf: true,
-        discount: true,
-        renovacao: true,
-        createdAt: true,
-        addresses: { select: { city: true } },
-      },
-    });
-  });
+  if (!codigoSolicitacao || !cpf) throw new Error("Dados do pagamento incompletos.");
+  return prisma.$transaction(
+    async (tx) => {
+      const charge = await tx.scholarshipCharge.findUnique({
+        where: { codigoSolicitacao },
+        include: { scholarship: { include: { user: { select: { cpf: true } } } } },
+      });
+      if (charge?.paidAt) return null;
+      if (!charge || charge.scholarship.user.cpf.replace(/\D/g, "") !== cpf.replace(/\D/g, "")) {
+        if (!(await tx.paymentPeriod.findUnique({ where: { codigoSolicitacao } }))) {
+          // A receipt without a semester must not prompt the same student to pay again.
+          const digits = cpf.replace(/\D/g, "");
+          if (digits.length === 11) {
+            const formatted = digits.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+            await tx.user.updateMany({
+              where: { cpf: { in: [digits, formatted] } },
+              data: { scholarshipReview: true },
+            });
+          }
+          await tx.paymentReview.upsert({
+            where: { codigoSolicitacao },
+            create: { codigoSolicitacao, cpf },
+            update: {},
+          });
+        }
+        return null;
+      }
+      const row = charge.scholarship;
+      await lockStudent(tx, row.userId);
+      const claimed = await tx.scholarshipCharge.updateMany({
+        where: { id: charge.id, paidAt: null },
+        data: { paidAt: new Date(), openKey: null },
+      });
+      if (!claimed.count) return null;
+      await tx.paymentPeriod.create({ data: { codigoSolicitacao, period: row.period } });
+      const user = await confirm(tx, row, "INTER");
+      if (!user) await tx.scholarshipCharge.update({ where: { id: charge.id }, data: { duplicate: true } });
+      await tx.paymentReview.deleteMany({ where: { codigoSolicitacao } });
+      return user;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+  );
 }

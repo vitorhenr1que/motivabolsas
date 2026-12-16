@@ -32,6 +32,7 @@ interface UserDataProps {
     id: string,
     name: string,
     phone: string,
+    review?: boolean, period?: string, target?: string,
     currentPayment: boolean,
     firstPayment: boolean,
     customerId: string,
@@ -52,9 +53,12 @@ export default function Usuarios() {
     const [currentPage, setCurrentPage] = useState(0);
     const [searchUsers, setSearchUsers] = useState<UserDataProps[]>()
     const [loading, setLoading] = useState(false)
+    const [reportPeriod, setReportPeriod] = useState("")
     const [onlyPaid, setOnlyPaid] = useState(false)
     const [periodModalOpen, setPeriodModalOpen] = useState(false)
     const [capturePeriod, setCapturePeriod] = useState("")
+    const [calendar, setCalendar] = useState({ activePeriod: "", renewalPeriod: "", renewalStarts: "", nextActive: "", activeStarts: "" })
+    const [preview, setPreview] = useState<null | { target: string, confirmed: number, pending: number, review: number, open: number, unmatched: number, duplicate: number, uncertain: number }>(null)
     const [periodBusy, setPeriodBusy] = useState(false)
     const [periodError, setPeriodError] = useState("")
     const [periodMessage, setPeriodMessage] = useState("")
@@ -66,6 +70,12 @@ export default function Usuarios() {
         try {
             const response = await api.post('admin/capture-period', { secret_key: adminKey })
             setCapturePeriod(response.data.period ?? "")
+            setCalendar({
+                activePeriod: response.data.activePeriod ?? "", renewalPeriod: response.data.renewalPeriod ?? "",
+                renewalStarts: response.data.renewalStarts?.slice(0, 10) ?? "", nextActive: response.data.nextActive ?? "",
+                activeStarts: response.data.activeStarts?.slice(0, 10) ?? "",
+            })
+            setPreview(null)
             setPeriodModalOpen(true)
         } catch (e: any) {
             setPeriodMessage(e.response?.data?.error || "Erro ao carregar o período de captação.")
@@ -79,14 +89,18 @@ export default function Usuarios() {
         setPeriodBusy(true)
         setPeriodError("")
         try {
-            const response = await api.put('admin/capture-period', {
-                secret_key: adminKey,
-                period: capturePeriod,
-            })
-            setCapturePeriod(response.data.period)
+            const data = { ...calendar, secret_key: adminKey, period: capturePeriod }
+            if (!preview) {
+                setPreview((await api.post('admin/capture-period', { ...data, preview: true })).data)
+                return
+            }
+            await api.put('admin/capture-period', { ...data, preview })
             setPeriodModalOpen(false)
-            setPeriodMessage(`Período de captação ${response.data.period} salvo. Será usado nos novos contratos.`)
+            setPeriodMessage("Semestres salvos. Nenhum histórico foi apagado.")
+            setSearchUsers(undefined)
+            await fetchUsers(0)
         } catch (e: any) {
+            setPreview(null)
             setPeriodError(e.response?.data?.error || "Erro ao salvar o período de captação.")
         } finally {
             setPeriodBusy(false)
@@ -103,19 +117,16 @@ export default function Usuarios() {
     const [actionsPosition, setActionsPosition] = useState({ top: 0, left: 0 });
     const [deletingContract, setDeletingContract] = useState(false);
 
-    const { interToken, setInterToken } = useUser()
+    const { setInterToken } = useUser()
 
     async function fetchUsers(page: number) {
+        if (reportPeriod && !/^\d{4}\.[12]$/.test(reportPeriod)) return alert("Use um semestre como 2027.1.")
         try {
             setLoading(true)
-            // Optionally handle Inter Token if needed for something else, keeping it for compatibility
-            // const { access_token } = await getInterToken()
-            // setInterToken(access_token)
-            const { access_token } = await getInterToken()
-            setInterToken(access_token)
             const response = await api.post('usuarios', {
                 secret_key: adminKey,
                 page: page,
+                period: reportPeriod,
                 onlyPaid: onlyPaid,
             })
             setUsers(response.data.users)
@@ -165,6 +176,7 @@ export default function Usuarios() {
                 cpf: user?.cpf,
                 discount: user?.discount,
                 createdAt: user?.createdAt,
+                period: user.period,
                 id: user?.id
             }, {
                 responseType: 'blob'
@@ -196,7 +208,7 @@ export default function Usuarios() {
 
         try {
             setDeletingContract(true);
-            await api.delete(`usuarios/${user.id}/contrato?secret_key=${encodeURIComponent(adminKey)}`);
+            await api.delete(`usuarios/${user.id}/contrato?period=${user.period ?? ""}&secret_key=${encodeURIComponent(adminKey)}`);
             setActionsSheetOpen(false);
             setActionsUser(null);
             handleSuccess();
@@ -242,13 +254,15 @@ export default function Usuarios() {
 
             <div className={styles.controls}>
                 <input
-                    type="text"
+                    type="password"
                     name="token"
                     placeholder="Chave de Administrador"
                     value={adminKey}
                     onChange={(e) => setAdminKey(e.target.value)}
                 />
 
+                <input placeholder="Semestre (padrão vigente)" aria-label="Consultar semestre" maxLength={6}
+                    value={reportPeriod} onChange={e => { setReportPeriod(e.target.value); setSearchUsers(undefined) }} />
                 <div className={styles.filters}>
                     <input
                         type="checkbox"
@@ -256,14 +270,14 @@ export default function Usuarios() {
                         checked={onlyPaid}
                         onChange={() => setOnlyPaid(!onlyPaid)}
                     />
-                    <label htmlFor="paid">Somente Ativos (Pagos)</label>
+                    <label htmlFor="paid">Somente confirmados</label>
                 </div>
 
                 <button onClick={() => fetchUsers(0)}>
                     {loading ? <Loading /> : "Carregar Usuários"}
                 </button>
                 <button type="button" onClick={openCapturePeriod} disabled={!adminKey.trim() || periodBusy}>
-                    {periodBusy ? "Aguarde..." : "Período de captação"}
+                    {periodBusy ? "Aguarde..." : "Semestres da bolsa"}
                 </button>
             </div>
             {periodMessage && <p className={styles.periodMessage} role="status">{periodMessage}</p>}
@@ -272,13 +286,12 @@ export default function Usuarios() {
                 <Dialog.Portal>
                     <Dialog.Overlay className={styles.periodOverlay} />
                     <Dialog.Content className={styles.periodModal}>
-                        <Dialog.Title>Período de captação</Dialog.Title>
+                        <Dialog.Title>Semestres da bolsa</Dialog.Title>
                         <Dialog.Description>
-                            Defina o período que preencherá {'{{PERIODO}}'} nos novos contratos.
-                            Contratos já gerados mantêm o período original.
+                            Deixe a vigência vazia para manter o modo anterior. Sem semestre de renovação, a campanha fica fechada. As datas são opcionais e seguem o horário da Bahia.
                         </Dialog.Description>
-                        <form onSubmit={saveCapturePeriod}>
-                            <label htmlFor="capture-period">Ano e semestre</label>
+                        <form onSubmit={saveCapturePeriod} onChange={() => setPreview(null)}>
+                            <label htmlFor="capture-period">Captação de novos alunos</label>
                             <input
                                 id="capture-period"
                                 type="text"
@@ -292,11 +305,30 @@ export default function Usuarios() {
                                 disabled={periodBusy}
                                 aria-describedby={periodError ? "capture-period-error" : undefined}
                             />
+                            {([
+                                ["activePeriod", "Semestre vigente"],
+                                ["renewalPeriod", "Renovação para"],
+                                ["renewalStarts", "Abrir renovação em"],
+                                ["nextActive", "Próximo semestre vigente"],
+                                ["activeStarts", "Iniciar próxima vigência em"],
+                            ] as const).map(([field, label]) => (
+                                <label key={field} style={{ marginTop: 12 }}>{label}
+                                    <input type={field.endsWith("Starts") ? "date" : "text"} placeholder="2027.1"
+                                        disabled={periodBusy} value={calendar[field]}
+                                        onChange={e => setCalendar({ ...calendar, [field]: e.target.value })} />
+                                </label>
+                            ))}
+                            {preview && <div role="status">
+                                <strong>Prévia de {preview.target}</strong>
+                                <p>{preview.confirmed} confirmados · {preview.pending} elegíveis para renovar · {preview.open} cobranças abertas</p>
+                                <p>Conferência geral · {preview.review} cadastros em revisão · {preview.unmatched} pagamentos sem vínculo · {preview.duplicate} duplicados · {preview.uncertain} emissões sem código</p>
+                                {!calendar.activePeriod && <strong>Modo anterior. O controle por semestre ficará desativado.</strong>}
+                            </div>}
                             {periodError && <p id="capture-period-error" role="alert">{periodError}</p>}
                             <div className={styles.periodButtons}>
                                 <Dialog.Close type="button" disabled={periodBusy}>Cancelar</Dialog.Close>
                                 <button type="submit" disabled={periodBusy}>
-                                    {periodBusy ? "Salvando..." : "Salvar período"}
+                                    {periodBusy ? "Aguarde..." : !preview ? "Conferir prévia" : calendar.renewalPeriod ? "Confirmar renovação " + calendar.renewalPeriod : "Salvar semestres"}
                                 </button>
                             </div>
                         </form>
@@ -308,6 +340,7 @@ export default function Usuarios() {
             {/* Note: We pass adminKey and onlyPaid. SearchUser component handles its own search API call and sets searchUsers parent state */}
             <div style={{ marginBottom: '20px' }}>
                 <SearchUser
+                    period={reportPeriod}
                     searchUsers={searchUsers}
                     setSearchUsers={setSearchUsers}
                     onlyPaid={onlyPaid}
@@ -338,7 +371,7 @@ export default function Usuarios() {
                                     <td>{user.phone}</td>
                                     <td>
                                         <span className={`${styles.statusBadge} ${user.currentPayment ? styles.active : styles.inactive}`}>
-                                            {user.currentPayment ? "Ativo" : "Inativo"}
+                                            {user.review ? "Em revisão" : user.currentPayment ? "Ativo" : "Inativo"} {user.period}
                                         </span>
                                     </td>
                                     <td>
@@ -461,7 +494,7 @@ export default function Usuarios() {
                                 }}>
                                     <PiPencilSimpleBold size={19} /> Editar usuário
                                 </button>
-                                {actionsUser.currentPayment && (
+                                {actionsUser.currentPayment && !actionsUser.review && (
                                     <button className={styles.sheetAction} onClick={() => {
                                         setActionsSheetOpen(false);
                                         handleDownloadComprovante(actionsUser);
@@ -469,12 +502,18 @@ export default function Usuarios() {
                                         <PiFileTextBold size={19} /> Comprovante
                                     </button>
                                 )}
-                                <button className={styles.sheetAction} onClick={() => {
+                                <button className={styles.sheetAction} onClick={async () => {
+                                    try {
+                                        setInterToken((await getInterToken()).access_token)
+                                    } catch {
+                                        alert("Não foi possível consultar o Inter.")
+                                        return
+                                    }
                                     setBoletoUser(actionsUser);
                                     setBoletoModalOpen(true);
                                     setActionsSheetOpen(false);
                                 }}>
-                                    <PiReceipt size={20} /> Boleto
+                                    <PiReceipt size={20} /> Boleto {actionsUser.target}
                                 </button>
                                 {(actionsUser._count?.contracts ?? 0) > 0 && (
                                     <button className={`${styles.sheetAction} ${styles.deleteContractAction}`} onClick={() => handleDeleteContract(actionsUser)} disabled={deletingContract}>

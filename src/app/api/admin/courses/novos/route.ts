@@ -1,6 +1,7 @@
+import { currentCalendar, filters } from "@/app/lib/scholarship";
 import { prisma } from "@/app/services/prisma";
 import { assertAdminKey, buildCommonWhere } from "../_utils";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma";
 
 export const maxDuration = 30;
 
@@ -24,12 +25,12 @@ export async function POST(request: Request) {
   if (authErr) return authErr;
 
   try {
+    const selection = filters(await currentCalendar(), body.period);
     const commonWhere = buildCommonWhere({ search, uf, city, dateFrom, dateTo, course });
 
     const where: Prisma.UserWhereInput = {
       ...commonWhere,
-      currentPayment: true,
-      renovacao: 1,
+      ...selection.admission,
     };
 
     const grouped = await prisma.user.groupBy({

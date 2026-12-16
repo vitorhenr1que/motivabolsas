@@ -1,51 +1,71 @@
-import { NextResponse } from "next/server";
 import { prisma } from "../../../services/prisma";
+import { filters, validPeriod } from "../../../lib/scholarship";
 
-export const runtime = "nodejs";
+function date(value: string) {
+  if (!value) return null;
+  const result = new Date(value + "T00:00:00-03:00");
+  if (isNaN(result.valueOf()) || result.toISOString().slice(0, 10) !== value)
+    throw new Error("Data inválida");
+  return result;
+}
 
-async function handleRequest(request: Request, save: boolean) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON inválido." }, { status: 400 });
-  }
-
+async function handle(request: Request, save: boolean) {
+  const body = await request.json().catch(() => null);
   const secret = process.env.ADMIN_KEY ?? process.env.NEXT_PUBLIC_ADMIN_KEY;
-  if (!secret) {
-    return NextResponse.json({ error: "Chave admin não configurada no servidor." }, { status: 500 });
-  }
-  if (body?.secret_key !== secret) {
-    return NextResponse.json({ error: "Chave de Administrador Incorreta." }, { status: 401 });
+  if (!secret || body?.secret_key !== secret)
+    return Response.json({ error: "Chave inválida." }, { status: 403 });
+  const where = { id: "global" };
+  if (!save && !body.preview)
+    return Response.json((await prisma.captureSettings.findUnique({ where })) ?? {});
+  const { period, activePeriod: active, renewalPeriod: renewal, nextActive } = body;
+  if (
+    !validPeriod(period) ||
+    [active, renewal, nextActive].some((p) => p && !validPeriod(p)) ||
+    (renewal && (!active || renewal < active)) ||
+    (active && period < active) ||
+    (nextActive && (!active || nextActive <= active)) ||
+    Boolean(nextActive) !== Boolean(body.activeStarts) ||
+    (body.renewalStarts && !renewal)
+  ) {
+    return Response.json(
+      { error: "Confira os semestres, a ordem e as datas de abertura e vigência." },
+      { status: 400 },
+    );
   }
 
-  const period = typeof body?.period === "string" ? body.period.trim() : "";
-  if (save && !/^\d{4}\.[12]$/.test(period)) {
-    return NextResponse.json({ error: "Informe o período no formato 2027.1 ou 2027.2." }, { status: 400 });
-  }
-
+  let dates;
   try {
-    const settings = save
-      ? await prisma.captureSettings.upsert({
-          where: { id: "global" },
-          create: { id: "global", period },
-          update: { period },
-        })
-      : await prisma.captureSettings.findUnique({ where: { id: "global" } });
-
-    return NextResponse.json({ period: settings?.period ?? null }, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch (error) {
-    console.error("capture-period error:", error);
-    return NextResponse.json({ error: "Não foi possível acessar o período de captação." }, { status: 500 });
+    dates = { activeStarts: date(body.activeStarts), renewalStarts: date(body.renewalStarts) };
+  } catch {
+    return Response.json({ error: "Confira as datas." }, { status: 400 });
   }
+  const target = renewal || active || period;
+  const rules = filters({ active: active || target, capture: period, renewal }, target);
+  const [confirmed, pending, review, open, unmatched, duplicate, uncertain] = await Promise.all([
+    prisma.user.count({ where: rules.paid }),
+    renewal ? prisma.user.count({ where: rules.pending }) : 0,
+    prisma.user.count({ where: { scholarshipReview: true } }),
+    prisma.scholarshipCharge.count({ where: { openKey: { not: null }, scholarship: { period: target } } }),
+    prisma.paymentReview.count(),
+    prisma.scholarshipCharge.count({ where: { duplicate: true } }),
+    prisma.scholarshipCharge.count({ where: { codigoSolicitacao: null, openKey: { not: null } } }),
+  ]);
+  const preview = { target, confirmed, pending, review, open, unmatched, duplicate, uncertain };
+  if (!save) return Response.json(preview);
+  if (JSON.stringify(body.preview) !== JSON.stringify(preview)) {
+    return Response.json({ error: "Os totais mudaram. Confira a prévia novamente." }, { status: 409 });
+  }
+  const data = {
+    period,
+    activePeriod: active || null,
+    renewalPeriod: renewal || null,
+    nextActive: nextActive || null,
+    ...dates,
+  };
+  return Response.json(
+    await prisma.captureSettings.upsert({ where, create: { ...where, ...data }, update: data }),
+  );
 }
 
-export async function POST(request: Request) {
-  return handleRequest(request, false);
-}
-
-export async function PUT(request: Request) {
-  return handleRequest(request, true);
-}
+export const POST = (request: Request) => handle(request, false);
+export const PUT = (request: Request) => handle(request, true);

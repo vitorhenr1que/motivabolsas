@@ -59,6 +59,7 @@ export function ModalBoleto({ userId, adminKey, cpf: initialCpf, name: initialNa
 
       const newData = {
         id: user.id,
+        target: user.target,
         cpf: user.cpf,
         name: user.name,
         email: user.email,
