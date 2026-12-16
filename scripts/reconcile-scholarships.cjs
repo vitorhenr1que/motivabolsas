@@ -103,6 +103,10 @@ async function main() {
     ]);
     return { students, payments, unmatched, charges };
   }
+  const transactional = await db.$queryRaw`SELECT TABLE_NAME FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
+    AND TABLE_NAME IN ('User','Contract','ScholarshipPeriod','ScholarshipCharge','PaymentPeriod','PaymentReview')`;
+  if (transactional.length !== 6) throw Error("Importação bloqueada. Confira as tabelas com ensure-scholarship-engine.cjs.");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   if (!Array.isArray(data)) throw Error("Esperada uma lista de cadastros.");
   return db.$transaction((tx) => reconcile(tx, data, process.argv[3] === "--apply"), {

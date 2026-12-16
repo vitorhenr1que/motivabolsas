@@ -8,8 +8,9 @@ O aluno assina o contrato uma única vez. Um contrato com status `SIGNED` do pr�
 
 1. Faça backup e ensaie em uma cópia do MySQL. A confirmação de campanhas e a baixa manual usam a chave do painel. Se apenas `NEXT_PUBLIC_ADMIN_KEY` estiver configurada, ela será aceita. Se ambas existirem, `ADMIN_KEY` tem prioridade. Prefira a variável privada para evitar que a chave seja incluída no código do navegador. Mantenha as credenciais do Inter disponíveis no servidor para verificar as notificações bancárias.
 2. Gere o cliente com `npx prisma generate` antes do build. A saída em `src/generated/prisma` é local e ignorada pelo Git. Aplique `npx prisma migrate deploy` no banco de destino antes de servir o novo código. Coordene a transição para evitar gravações pelo aplicativo antigo entre a migração e a publicação.
-3. A migração preserva os campos antigos e marca para conferência cadastros com pagamento, assinatura ou contador positivo. Sem vigência configurada, a consulta continua no modo anterior. Novas emissões já ficam vinculadas ao período. Boletos anteriores sem vínculo entram em conferência quando o Inter confirma o pagamento.
-4. Execute os comandos abaixo com `DATABASE_URL` apontando explicitamente para o banco de destino. Mantenha os arquivos com dados pessoais em pasta privada fora do repositório.
+3. Verifique o suporte a transações com `node scripts/ensure-scholarship-engine.cjs`. Se houver tabelas MyISAM ou chaves ausentes, confira o backup e execute o mesmo comando com `--apply` antes de importar. A alteração pode bloquear gravações por alguns instantes.
+4. A migração preserva os campos antigos e marca para conferência cadastros com pagamento, assinatura ou contador positivo. Sem vigência configurada, a consulta continua no modo anterior. Novas emissões já ficam vinculadas ao período. Boletos anteriores sem vínculo entram em conferência quando o Inter confirma o pagamento.
+5. Execute os comandos abaixo com `DATABASE_URL` apontando explicitamente para o banco de destino. Mantenha os arquivos com dados pessoais em pasta privada fora do repositório.
 
 ```sh
 node scripts/reconcile-scholarships.cjs > "$HOME/inventario-bolsas.json"

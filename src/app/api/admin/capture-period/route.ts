@@ -39,6 +39,9 @@ async function handle(request: Request, save: boolean) {
   } catch {
     return Response.json({ error: "Confira as datas." }, { status: 400 });
   }
+  if (nextActive === renewal && dates.activeStarts && dates.renewalStarts && dates.activeStarts < dates.renewalStarts) {
+    return Response.json({ error: "A próxima vigência começa antes da abertura da renovação. Confira o ano das datas." }, { status: 400 });
+  }
   const target = renewal || active || period;
   const rules = filters({ active: active || target, capture: period, renewal }, target);
   const [confirmed, pending, review, open, unmatched, duplicate, uncertain] = await Promise.all([
