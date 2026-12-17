@@ -42,14 +42,14 @@ export async function POST(req: Request) {
 
     // --- GET com query params ---
     // Axios monta a query string a partir de "params".
-    const resp = await axios.get(url, {
+    const loadPage = (page: number) => axios.get(url, {
       httpsAgent: agent,
       params: {
         dataInicial: initialDate, // esperado: YYYY-MM-DD
         dataFinal: finalDate,     // esperado: YYYY-MM-DD
         cpfCnpjPessoaPagadora: cpfSanitized,
-        "paginacao.itensPorPagina": 15,
-        "paginacao.paginaAtual": 0,
+        "paginacao.itensPorPagina": 100,
+        "paginacao.paginaAtual": page,
       },
       headers: {
         Authorization: `Bearer ${interToken}`,
@@ -60,7 +60,16 @@ export async function POST(req: Request) {
       timeout: 20_000,
     });
 
-    const cobrancas: Boleto[] = resp.data?.cobrancas ?? [];
+    const resp = await loadPage(0);
+    const cobrancas: Boleto[] = [...resp.data.cobrancas];
+    for (let page = 1; page < resp.data.totalPaginas; page++) {
+      const { data } = await loadPage(page);
+      cobrancas.push(...data.cobrancas);
+    }
+    const codes = new Set(cobrancas.map(item => item.cobranca.codigoSolicitacao));
+    if (codes.size !== cobrancas.length || codes.size !== resp.data.totalElementos) {
+      return Response.json({ error: "Histórico incompleto. Tente novamente." }, { status: 502 });
+    }
     const periods = await prisma.paymentPeriod.findMany({
       where: { codigoSolicitacao: { in: cobrancas.map(item => item.cobranca.codigoSolicitacao) } },
       select: { codigoSolicitacao: true, period: true },
@@ -75,6 +84,10 @@ export async function POST(req: Request) {
 
     return Response.json({
       ...resp.data,
+      totalPaginas: cobrancas.length ? 1 : 0,
+      numeroDeElementos: cobrancas.length,
+      tamanhoPagina: cobrancas.length,
+      ultimaPagina: true,
       cobrancas: cobrancas.map(item => ({
         ...item,
         cobranca: {

@@ -41,6 +41,7 @@ export default function Payments() {
     const { user } = useUser()
     const [boletosData, setBoletosData] = useState<Boleto[]>([])
     const [loadingTable, setLoadingTable] = useState(false)
+    const [historyError, setHistoryError] = useState(false)
     const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null)
 
     // Buscar todos os boletos desde a criação da conta
@@ -48,6 +49,8 @@ export default function Payments() {
         if (user?.cpf && user?.createdAt) {
             const createdDate = new Date(user.createdAt)
             const today = new Date()
+            // O Inter filtra pelo vencimento, inclusive nos boletos pagos antecipadamente.
+            today.setUTCDate(today.getUTCDate() + 10)
 
             const startDate = createdDate.toISOString().split('T')[0];
             const endDate = today.toISOString().split('T')[0];
@@ -60,6 +63,7 @@ export default function Payments() {
         if (!user?.cpf) return
         try {
             setLoadingTable(true)
+            setHistoryError(false)
             const { access_token } = await getInterToken()
 
             const response = await api.post('/boletos/find', {
@@ -84,6 +88,7 @@ export default function Payments() {
 
             setBoletosData(pagos)
         } catch (e) {
+            setHistoryError(true)
             console.error('Erro ao buscar boletos:', e)
         } finally {
             setLoadingTable(false)
@@ -167,6 +172,8 @@ export default function Payments() {
                     <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}>
                         <Loading />
                     </div>
+                ) : historyError ? (
+                    <p role="alert">Não foi possível consultar o histórico completo. Tente novamente.</p>
                 ) : boletosData.length > 0 ? (
                     <div className={styles.tableContainer}>
                         <table className={styles.table}>

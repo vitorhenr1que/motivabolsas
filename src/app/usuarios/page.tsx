@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react"
 import styles from './style.module.scss'
+import Link from "next/link"
 import { api } from "../services/api"
 import { Loading } from "../components/Loading"
 import { useUser } from "../components/contexts/user-provider"
@@ -47,7 +48,7 @@ interface UserDataProps {
 }
 
 export default function Usuarios() {
-    const [adminKey, setAdminKey] = useState("1234") // Default or empty
+    const [adminKey, setAdminKey] = useState("")
     const [users, setUsers] = useState<UserDataProps[]>([])
     const [totalPages, setTotalPages] = useState(0);
     const [currentPage, setCurrentPage] = useState(0);
@@ -250,6 +251,7 @@ export default function Usuarios() {
         <div className={styles.container}>
             <header className={styles.header}>
                 <h1>Painel Administrativo de Usuários</h1>
+                <Link href="/usuarios/relatorios">Relatórios de retenção →</Link>
             </header>
 
             <div className={styles.controls}>

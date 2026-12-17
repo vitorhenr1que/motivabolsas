@@ -5,6 +5,15 @@
 }
 
 .header {
+    flex-wrap: wrap;
+    gap: 14px;
+    a {
+        background: var(--primary);
+        color: white;
+        border-radius: 8px;
+        padding: 12px 18px;
+        font-weight: 600;
+    }
     display: flex;
     justify-content: space-between;
     align-items: center;

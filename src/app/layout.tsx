@@ -1,28 +1,11 @@
 
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/wght-italic.css";
 import "./globals.scss";
 import { Header } from "./components/Header";
-import { createContext } from "react";
 import { UserProvider } from "./components/contexts/user-provider";
-import { Inter } from 'next/font/google'
-import { inter, oswald, poppins } from "./fonts";
 import { MetaPixel } from "./components/MetaPixel";
-
-
-const geistSans = localFont({
-  src: "./fonts/GeistVF.woff",
-  variable: "--font-geist-sans",
-  weight: "100 900",
-});
-
-
-const geistMono = localFont({
-  src: "./fonts/GeistMonoVF.woff",
-  variable: "--font-geist-mono",
-  weight: "100 900",
-});
-
 export const metadata: Metadata = {
   title: "Motiva Bolsas",
   description: "Programa de Bolsas de Descontos para Universidades",
@@ -50,7 +33,7 @@ export default function RootLayout({
         <MetaPixel />
       </head>
       <UserProvider>
-        <body className={`${inter.variable} antialiased`}>
+        <body className="antialiased">
           <Header />
           <main>
             {children}
