@@ -16,7 +16,8 @@ export function calcularDesconto(curso: string, desconto: string | null): number
       'Odontologia': 30,
       'Pedagogia': 40,
       'Psicologia': 30,
-      'Serviço Social': 40
+      'Serviço Social': 40,
+      'Terapia Ocupacional': 40
     };
   
     return desconto !== null

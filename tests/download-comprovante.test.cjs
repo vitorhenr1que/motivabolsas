@@ -4,19 +4,19 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function setup(images = ['qr-image']) {
+function setup(images = ['qr-image'], course = 'Enfermagem', discount = '40') {
   const calls = [];
   const { outputText } = ts.transpileModule(fs.readFileSync('src/app/api/download-comprovante/route.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   });
   const modules = {
-    '@/app/services/prisma': { prisma: { user: { findUniqueOrThrow: async () => ({ name: 'Aluno', course: 'Enfermagem', instituition: 'FAZAG', cpf: 'test', discount: '40', createdAt: '2026-11-06' }) } } },
+    '@/app/services/prisma': { prisma: { user: { findUniqueOrThrow: async () => ({ name: 'Aluno', course, instituition: 'FAZAG', cpf: 'test', discount, createdAt: '2026-11-06' }) } } },
     '@/app/lib/scholarship': { studentStatus: async () => ({ currentPayment: true }) },
     'next/server': { NextResponse: class extends Response {
       static json(data, options) { return Response.json(data, options); }
     } },
     '../../scripts/calcularSemestre': { calcularSemestre: () => '2027.1' },
-    '../../scripts/calcularDesconto': { calcularDesconto: () => 40 },
+    '../../scripts/calcularDesconto': require('tsx/cjs/api').require('../src/app/scripts/calcularDesconto.ts', __filename),
     '../../services/googleApisAuth': {
       duplicateGoogleDoc: async () => 'temporary-doc',
       listImageObjectIds: async (id) => { calls.push(['images', id]); return images; },
@@ -41,6 +41,15 @@ function setup(images = ['qr-image']) {
   });
   return { run: () => exports.POST(request), calls };
 }
+
+test('uses 40% for Terapia Ocupacional unless the student has an individual discount', async () => {
+  for (const [discount, expected] of [[null, '40'], ['35', '35']]) {
+    const { run, calls } = setup(undefined, 'Terapia Ocupacional', discount);
+    assert.equal((await run()).status, 200);
+    const texts = calls.find(([type]) => type === 'replace')[2];
+    assert.equal(texts.find(item => item.searchText === '{{DESC}}').replaceText, expected);
+  }
+});
 
 test('generates PDF behind a TLS proxy without an internal HTTP request', async () => {
   const { run, calls } = setup();
