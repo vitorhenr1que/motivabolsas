@@ -36,14 +36,18 @@ function setup() {
     records.set(code, { codigoSolicitacao: code, period: bank.get(code)?.period ?? "2027.1" });
     return { id: "user" };
   }
+  const inter = load('src/app/lib/inter-charge.ts', {
+    'node:crypto': require('node:crypto'),
+    './interMtls': { createInterHttpsAgent: () => ({}) },
+    '../api/inter-token/route': { POST: async () => Response.json({ access_token: 'test' }) },
+    axios: { get: async url => ({ data: { cobranca: bank.get(url.split('/').pop()) } }) },
+  });
   const webhook = load('src/app/api/cobrancas/webhook/route.ts', {
     '@/app/services/prisma': { prisma },
     '@/app/lib/payment-period': { registerInterPayment },
     '@/app/lib/scholarship': {},
-    '@/app/lib/interMtls': { createInterHttpsAgent: () => ({}) },
-    '../../inter-token/route': { POST: async () => Response.json({ access_token: 'test' }) },
+    '@/app/lib/inter-charge': inter,
     axios: {
-      get: async url => ({ data: { cobranca: bank.get(url.split('/').pop()) } }),
       post: async (...args) => { notifications.push(args); },
     },
   });
@@ -92,4 +96,14 @@ test('history uses saved periods and leaves legacy payments without an invented 
   assert.equal(result.cobrancas[0].cobranca.period, '2027.1');
   assert.equal(result.cobrancas[1].cobranca.period, null);
   assert.equal(result.totalElementos, 2);
+});
+
+test('never credits a mismatched bank response or trusts the callback status', async () => {
+  const app = setup();
+  app.bank.set('one', event('other'));
+  assert.equal((await app.webhook.POST(request(event('one')))).status, 500);
+  app.bank.set('one', event('one', 'EXPIRADO'));
+  assert.equal((await app.webhook.POST(request(event('one')))).status, 200);
+  assert.equal(app.records().size, 0);
+  assert.equal(app.notifications.length, 0);
 });

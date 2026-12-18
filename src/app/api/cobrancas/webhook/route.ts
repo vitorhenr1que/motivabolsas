@@ -1,8 +1,7 @@
 import { prisma } from "@/app/services/prisma";
 import { registerInterPayment } from "@/app/lib/payment-period";
 import { studentStatus } from "@/app/lib/scholarship";
-import { createInterHttpsAgent } from "@/app/lib/interMtls";
-import { POST as getToken } from "../../inter-token/route";
+import { connectInter, failure, reference } from "@/app/lib/inter-charge";
 import axios from "axios";
 
 export const runtime = "nodejs";
@@ -14,32 +13,28 @@ function notifyWebhook(path: string, body: unknown) {
 }
 
 export async function POST(req: Request) {
+  const started = Date.now();
+  let stage = "payload";
+  let ref: string | undefined;
   try {
     const payload = await req.json();
     const events = Array.isArray(payload) ? payload : [payload];
-    const token = await (await getToken(req)).json();
-    if (!token.access_token) throw new Error("Inter indisponível");
+    stage = "auth";
+    console.log("[inter.webhook] received", { count: events.length });
+    const lookup = await connectInter(req);
     for (const event of events) {
-      const code = event.codigoSolicitacao;
-      if (typeof code !== "string" || !/^[a-zA-Z0-9-]+$/.test(code)) throw new Error("Código inválido");
-      // The callback is a signal. Only the bank's own record authorizes a payment.
-      const response = await axios.get(
-        `https://cdpj.partners.bancointer.com.br/cobranca/v3/cobrancas/${code}`,
-        {
-          httpsAgent: createInterHttpsAgent(),
-          headers: {
-            Authorization: `Bearer ${token.access_token}`,
-            "x-conta-corrente": process.env.INTER_ACCOUNT,
-          },
-          timeout: 15000,
-        },
-      );
-      const charge = response.data.cobranca ?? response.data;
-      if (charge.codigoSolicitacao !== code) throw new Error("Cobrança divergente");
+      stage = "lookup";
+      const code = event?.codigoSolicitacao;
+      ref = typeof code === "string" ? reference(code) : undefined;
+      console.log("[inter.webhook] lookup", { ref });
+      const charge = await lookup(code);
+      stage = "database";
+      console.log("[inter.webhook] verified", { ref, status: charge.situacao });
       const verified = { ...event, ...charge };
       const message = { event: Array.isArray(payload) ? [verified] : verified };
       if (["RECEBIDO", "MARCADO_RECEBIDO"].includes(charge.situacao)) {
         const getPaidUser = await registerInterPayment(code, charge.seuNumero);
+        console.log("[inter.webhook] payment", { ref, confirmed: !!getPaidUser });
         if (getPaidUser) notifyWebhook("recebido", { getPaidUser, ...message });
       } else if (["CANCELADO", "EXPIRADO"].includes(charge.situacao)) {
         await prisma.scholarshipCharge.updateMany({
@@ -75,8 +70,10 @@ export async function POST(req: Request) {
         });
       }
     }
+    console.log("[inter.webhook] complete", { elapsedMs: Date.now() - started });
     return Response.json({ ok: true });
-  } catch {
+  } catch (error) {
+    console.error("[inter.webhook] failed", { stage, ref, elapsedMs: Date.now() - started, ...failure(error) });
     return Response.json({ error: "Falha ao verificar cobrança no Inter." }, { status: 500 });
   }
 }

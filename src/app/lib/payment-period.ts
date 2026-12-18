@@ -133,6 +133,7 @@ export async function registerInterPayment(codigoSolicitacao: string, cpf: strin
       await tx.paymentReview.deleteMany({ where: { codigoSolicitacao } });
       return user;
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    // Multiple sequential queries over a remote MySQL connection can exceed 5s.
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 30000, maxWait: 10000 },
   );
 }
