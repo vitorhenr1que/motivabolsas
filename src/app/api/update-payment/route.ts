@@ -12,7 +12,7 @@ export async function PUT(request: Request) {
   const update = await manualPayment(id, period, operator.trim(), reason.trim());
   if (!update)
     return Response.json(
-      { error: "Confira se há boleto aberto, pagamento confirmado ou revisão pendente para o semestre." },
+      { error: "Confira se o semestre está disponível, se o pagamento já foi confirmado ou se há revisão pendente." },
       { status: 409 },
     );
   return Response.json({ update });

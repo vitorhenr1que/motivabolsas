@@ -49,6 +49,11 @@ export async function GET(
                 renovacao: true,
                 customerId: true,
                 createdAt: true,
+                scholarships: {
+                    where: { source: "MANUAL", confirmedAt: { not: null } },
+                    orderBy: { confirmedAt: "desc" },
+                    select: { period: true, confirmedAt: true, operator: true, reason: true },
+                },
                 addresses: {
                     take: 1,
                     select: {
@@ -72,7 +77,8 @@ export async function GET(
             );
         }
 
-        return NextResponse.json((await present([user]))[0]);
+        const { scholarships: manualPayments, ...profile } = user;
+        return NextResponse.json((await present([{ ...profile, manualPayments }]))[0]);
     } catch (error: any) {
         console.error(`GET /api/usuarios/${id} - ERRO:`, error);
         return NextResponse.json(

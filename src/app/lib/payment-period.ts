@@ -80,16 +80,17 @@ export function manualPayment(id: string, period: string, operator: string, reas
   return prisma.$transaction(async (tx) => {
     await lockStudent(tx, id);
     const state = await studentStatus(id, tx);
-    if (!state.activePeriod || state.review || state.closed || state.target !== period) return null;
-    const open = await tx.scholarshipCharge.findFirst({
-      where: {
-        openKey: { not: null },
-        scholarship: { userId: id, period },
-      },
+    if (!state.activePeriod || state.review || state.closed || state.currentPayment || state.target !== period) return null;
+    const row = await enrollment(tx, id, period);
+    const result = await confirm(tx, row, "MANUAL", operator, reason);
+    if (!result) return null;
+    // Close the local pending item. Only Inter can attest to receipt of the boleto.
+    await tx.scholarshipCharge.updateMany({
+      where: { scholarshipId: row.id, openKey: { not: null }, paidAt: null },
+      data: { openKey: null },
     });
-    if (open) return null;
-    return confirm(tx, await enrollment(tx, id, period), "MANUAL", operator, reason);
-  });
+    return result;
+  }, { timeout: 30000, maxWait: 10000 });
 }
 
 export async function registerInterPayment(codigoSolicitacao: string, cpf: string) {

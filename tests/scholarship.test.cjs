@@ -51,6 +51,55 @@ test("separa vigência, abertura e captação e preserva alunos em revisão", ()
   assert.equal(rules.status(student, before).currentPayment, true);
 });
 
+test("baixa manual encerra a pendência sem simular recebimento do Inter", async () => {
+  const row = { id: "s", userId: "3", period: "2027.2", confirmedAt: null };
+  const charge = { scholarshipId: row.id, openKey: row.id, paidAt: null, codigoSolicitacao: "abc" };
+  let increments = 0;
+  const tx = {
+    $queryRaw: async () => [],
+    scholarshipPeriod: {
+      findFirst: async () => null,
+      upsert: async () => row,
+      findFirstOrThrow: async () => row,
+      updateMany: async ({ where, data }) => {
+        if (where.id !== row.id || row.confirmedAt) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    },
+    user: { updateMany: async () => {}, update: async () => ({ renovacao: ++increments }) },
+    scholarshipCharge: {
+      updateMany: async ({ where, data }) => {
+        if (where.scholarshipId) assert.equal(where.scholarshipId, row.id);
+        Object.assign(charge, data);
+        return { count: 1 };
+      },
+      findUnique: async () => ({ ...charge, scholarship: { ...row, user: { cpf: "33333333333" } } }),
+      update: async ({ data }) => Object.assign(charge, data),
+    },
+    paymentPeriod: { create: async () => {} },
+    paymentReview: { deleteMany: async () => {} },
+  };
+  const service = load("lib/payment-period", {
+    ...modules,
+    "../services/prisma": { prisma: { $transaction: fn => fn(tx) } },
+    "./scholarship": { studentStatus: async () => ({
+      activePeriod: row.period, target: row.period, currentPayment: !!row.confirmedAt,
+    }) },
+  });
+  const pay = () => service.manualPayment("3", row.period, "Ana", "Comprovante 42");
+  assert.ok(await pay());
+  assert.equal(charge.openKey, null);
+  assert.equal(charge.paidAt, null);
+  assert.equal(await pay(), null);
+  assert.equal(await service.registerInterPayment("abc", "33333333333"), null);
+  assert.ok(charge.paidAt);
+  assert.equal(increments, 1);
+  assert.equal(row.source, "MANUAL");
+  assert.equal(row.operator, "Ana");
+  assert.equal(row.reason, "Comprovante 42");
+});
+
 test(
   "MySQL isolado — virada, importação, concorrência e pagamento atrasado",
   { skip: !process.env.SCHOLARSHIP_TEST_URL },
@@ -191,7 +240,16 @@ test(
     assert.equal(await db.paymentReview.count(), 1);
     assert.equal((await rules.studentStatus("2")).review, true);
     assert.equal(await payments.manualPayment("3", "2026.2", "Teste", "Teste"), null);
+    const open = await payments.reserveCharge("3", "2027.2", "2027-07-01");
+    await db.scholarshipCharge.update({ where: { id: open.id }, data: { codigoSolicitacao: "manual" } });
     assert.ok(await payments.manualPayment("3", "2027.2", "Teste", "Teste"));
+    const closed = await db.scholarshipCharge.findUniqueOrThrow({ where: { id: open.id } });
+    assert.equal(closed.openKey, null);
+    assert.equal(closed.paidAt, null);
+    assert.equal(await payments.registerInterPayment("manual", "3".repeat(11)), null);
+    const manual = await db.scholarshipPeriod.findUniqueOrThrow({ where: { id: open.scholarshipId } });
+    assert.equal(manual.source, "MANUAL");
+    assert.equal(manual.reason, "Teste");
     assert.equal(await payments.manualPayment("3", "2027.2", "Teste", "Teste"), null);
     assert.equal((await rules.studentStatus("4")).renewal, false);
     const historical = await rules.present([{ id: "2" }], "2026.2");

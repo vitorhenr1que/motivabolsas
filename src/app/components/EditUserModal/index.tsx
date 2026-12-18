@@ -1,4 +1,4 @@
-import { PiX, PiUser, PiMapPin, PiIdentificationCard, PiFloppyDisk, PiWarningCircle } from "react-icons/pi";
+import { PiX, PiUser, PiMapPin, PiIdentificationCard, PiFloppyDisk, PiWarningCircle, PiReceipt } from "react-icons/pi";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, FormEvent } from "react";
 import styles from './style.module.scss';
@@ -25,6 +25,7 @@ interface UserProps {
     customerId: string; // Read-only
     createdAt: string | Date; // Read-only
     targetPaid?: boolean; target?: string; review?: boolean; closed?: boolean;
+    manualPayments?: { period: string; confirmedAt: string; operator: string | null; reason: string | null }[];
     currentPayment: boolean; // Status da Bolsa
     firstPayment: boolean; // Contrato Assinado
     renovacao: number;
@@ -264,11 +265,11 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                         </div>
 
                         {user.review ? <p>Histórico em revisão. Confira os comprovantes antes de liberar cobranças.</p> :
-                            user.targetPaid ? <p>Pagamento confirmado para {user.target}.</p> : user.target && !user.closed ? <button type="button" disabled={loading} onClick={async () => {
+                            user.targetPaid ? <p>Pagamento confirmado para {user.target}.</p> : user.target && !user.closed ? <button type="button" className={styles.manualPaymentButton} disabled={loading} onClick={async () => {
                                 const operator = window.prompt("Nome do responsável pela baixa")
                                 if (!operator?.trim()) return
-                                const reason = window.prompt("Justificativa e referência do pagamento de " + user.target)
-                                if (!reason?.trim() || !window.confirm("Confirmar pagamento de " + user.name + " para " + user.target + "?")) return
+                                const reason = window.prompt("Observação obrigatória da baixa manual de " + user.target + " (justificativa e referência do pagamento)")
+                                if (!reason?.trim() || !window.confirm(`Registrar baixa manual de ${user.name} para ${user.target}?\n\nA baixa encerra a pendência no sistema e não cancela o boleto no Inter.`)) return
                                 setLoading(true)
                                 try {
                                     await api.put("update-payment", { id: user.id, period: user.target, operator, reason, secret_key: adminKey })
@@ -277,7 +278,17 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                                 } catch (error: any) {
                                     alert(error.response?.data?.error || "Falha ao confirmar pagamento.")
                                 } finally { setLoading(false) }
-                            }}>Registrar baixa manual de {user.target}</button> : <p>Sem campanha em aberto.</p>}
+                            }}>
+                                <PiReceipt size={18} aria-hidden="true" />
+                                <span>Registrar baixa manual de {user.target}</span>
+                            </button> : <p>Sem campanha em aberto.</p>}
+                        {user.manualPayments?.map(payment => (
+                            <div className={styles.manualNote} key={payment.period}>
+                                <strong>Baixa manual · {payment.period}</strong>
+                                <span>{payment.operator || "Responsável não informado"} · {new Date(payment.confirmedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</span>
+                                <p>Observação: {payment.reason || "Não informada"}</p>
+                            </div>
+                        ))}
 
                         <div className={styles.actions}>
                             <button type="button" className={styles.cancelButton} onClick={() => onOpenChange(false)}>Cancelar</button>
