@@ -78,10 +78,12 @@ export async function POST(req: Request) {
 
     const charges = await prisma.scholarshipCharge.findMany({
       where: { codigoSolicitacao: { in: cobrancas.map(item => item.cobranca.codigoSolicitacao) } },
-      select: { codigoSolicitacao: true, scholarship: { select: { period: true } } },
+      select: { codigoSolicitacao: true, openKey: true, resumeRefundAt: true, scholarship: { select: { period: true, refundedAt: true } } },
     });
     for (const charge of charges) if (charge.codigoSolicitacao) periodsByCode.set(charge.codigoSolicitacao, charge.scholarship.period);
 
+    const resumptions = new Set(charges.filter(c => c.openKey && c.resumeRefundAt &&
+      c.resumeRefundAt.getTime() === c.scholarship.refundedAt?.getTime()).map(c => c.codigoSolicitacao));
     return Response.json({
       ...resp.data,
       totalPaginas: cobrancas.length ? 1 : 0,
@@ -92,6 +94,7 @@ export async function POST(req: Request) {
         ...item,
         cobranca: {
           ...item.cobranca,
+          resumption: resumptions.has(item.cobranca.codigoSolicitacao),
           period: periodsByCode.get(item.cobranca.codigoSolicitacao) ?? null,
         },
       })),

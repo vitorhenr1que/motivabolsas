@@ -17,7 +17,7 @@ import { useUser } from "../components/contexts/user-provider";
 interface userDataProps {
     adminPreview?: boolean,
     target?: string, activePeriod?: string, activePaid?: boolean,
-    review?: boolean, closed?: boolean, renewal?: boolean,
+    review?: boolean, closed?: boolean, refunded?: boolean, renewal?: boolean,
     birthDate: Date | null,
     cpf: string,
     createdAt: Date,
@@ -48,6 +48,7 @@ interface Pagador {
 }
 
 interface Cobranca {
+    resumption?: boolean;
     period?: string;
     codigoSolicitacao: string;
     dataEmissao: string;
@@ -165,7 +166,7 @@ export default function Dashboard() {
                 }
 
                 if (userData && !userData.review && !userData.closed && !userData.currentPayment && contractData.isSigned) {
-                    await checkUserBoletos(userData.cpf, userData.target)
+                    await checkUserBoletos(userData.cpf, userData.target, userData.refunded)
                 }
 
             } catch (e: any) {
@@ -200,7 +201,7 @@ export default function Dashboard() {
         }
     }
 
-    const checkUserBoletos = async (cpf: string, target?: string) => {
+    const checkUserBoletos = async (cpf: string, target?: string, refunded = false) => {
         try {
             setCheckingBoletos(true)
             const { access_token } = await getInterToken()
@@ -223,7 +224,8 @@ export default function Dashboard() {
 
             // Inter V3 returns { cobrancas: [...] }
             const cobrancasData = (response.data?.cobrancas || []).filter(({ cobranca }: ApiResponse) =>
-                !target || (cobranca.period === target && cobranca.situacao === "A_RECEBER"))
+                !target || (cobranca.period === target && cobranca.situacao === "A_RECEBER" &&
+                    (!refunded || cobranca.resumption)))
             setBoletosList(cobrancasData)
 
             if (cobrancasData.length > 0) {
@@ -351,14 +353,23 @@ export default function Dashboard() {
 
                 {/* Main Action/Status Section */}
                 <section className={styles.heroSection}>
-                    <div className={styles.statusCard}>
+                    <div className={`${styles.statusCard} ${user?.refunded ? styles.cancelled : ""}`}>
+                        {user?.refunded && (
+                            <div className={styles.cancellationNotice} role="status">
+                                <PiWarningCircleFill aria-hidden="true" />
+                                <div>
+                                    <h2>Bolsa de {user.target} cancelada</h2>
+                                    <p>O reembolso foi registrado. O desconto voltou ao padrão do curso ({displayDiscount}).</p>
+                                </div>
+                            </div>
+                        )}
                         {user?.activePaid && user.activePeriod && user.activePeriod !== user.target && !user.review && (
                             <p>Bolsa vigente em {user.activePeriod} { !user.adminPreview &&
                                 <button className={styles.btnSecondary} onClick={() => handleDownloadComprovante(user.activePeriod)}>Baixar comprovante</button> }</p>
                         )}
                         {user?.review || user?.closed ? (
                             <p>{user.review ? "Histórico em conferência. Nenhum novo pagamento é necessário agora." : "Renovações encerradas. Aguarde a próxima abertura."}</p>
-                        ) : dashboardStatus === "paid" ? (
+                        ) : user?.refunded ? null : dashboardStatus === "paid" ? (
                             <div className={`${styles.statusBadge} ${styles.active}`}>
                                 <PiCheckCircleFill className={styles.icon} />
                                 <div className={styles.texts}>
@@ -451,8 +462,8 @@ export default function Dashboard() {
                                         </>
                                     ) : boletosList.length > 0 ? (
                                         <>
-                                            <h3>Painel Boletos Pendentes</h3>
-                                            <p>Abaixo estão os boletos gerados recentemente. Verifique a situação e realize o pagamento.</p>
+                                            <h3>{user?.refunded ? "Seu novo boleto está disponível" : "Painel Boletos Pendentes"}</h3>
+                                            <p>{user?.refunded ? `Pague o boleto abaixo para retomar a bolsa de ${user.target}. A reativação ocorre após a confirmação do banco.` : "Abaixo estão os boletos gerados recentemente. Verifique a situação e realize o pagamento."}</p>
 
                                             <div className={styles.boletoContainer}>
                                                 {boletosList.map((item) => (
@@ -498,8 +509,10 @@ export default function Dashboard() {
                                         </>
                                     ) : (
                                         <>
-                                            <h3>Ação pendente: liberação da bolsa</h3>
-                                            <p>Contrato assinado com sucesso. Agora realize o pagamento da taxa semestral para ativar sua bolsa.</p>
+                                            <h3>{user?.refunded ? "Como retomar sua bolsa" : "Ação pendente: liberação da bolsa"}</h3>
+                                            <p>{user?.refunded
+                                                ? `Gere um novo boleto e pague a taxa semestral. Sua bolsa de ${user.target} será reativada assim que o banco confirmar o pagamento.`
+                                                : "Contrato assinado com sucesso. Agora realize o pagamento da taxa semestral para ativar sua bolsa."}</p>
 
                                             <div className={styles.actionButtons}>
                                                 <div className={styles.actionButtonSlot}>
@@ -545,7 +558,7 @@ export default function Dashboard() {
                     <div className={styles.infoCard}>
                         <div className={styles.infoIcon}><PiShieldCheckBold /></div>
                         <div className={styles.infoTexts}>
-                            <label>Desconto Garantido</label>
+                            <label>{user?.refunded ? "Desconto na retomada" : "Desconto Garantido"}</label>
                             <strong>{displayDiscount} de Desconto</strong>
                         </div>
                     </div>

@@ -22,30 +22,36 @@ export async function currentCalendar(db: Prisma.TransactionClient = prisma) {
 }
 
 type Calendar = ReturnType<typeof calendar>;
-type Row = { period: string; kind: "ADMISSION" | "RENEWAL" };
+type Row = { refundedAt?: Date | null; period: string; kind: "ADMISSION" | "RENEWAL" };
 type Student = { id: string; currentPayment: boolean; scholarshipReview: boolean; scholarships: Row[] };
 export const studentFields = {
   id: true,
   currentPayment: true,
   scholarshipReview: true,
-  scholarships: { where: { confirmedAt: { not: null } }, select: { period: true, kind: true } },
+  scholarships: { where: { confirmedAt: { not: null } }, select: { period: true, kind: true, refundedAt: true } },
 } as const;
 
 export function status(student: Student, c: Calendar) {
-  const history = student.scholarships;
+  const history = student.scholarships.filter(row => !row.refundedAt);
   const latest = history.reduce((last, row) => (row.period > last ? row.period : last), "");
   const review = Boolean(c.active && student.scholarshipReview);
-  const target = !c.active || !latest ? c.capture : c.renewal && c.renewal > latest ? c.renewal : latest;
+  // Retomar primeiro o semestre vigente, mesmo durante uma campanha de renovação.
+  const resume = c.active && student.scholarships
+    .filter(row => row.refundedAt && row.period >= c.active!)
+    .map(row => row.period).sort()[0];
+  const target = resume || (!c.active || !latest ? c.capture : c.renewal && c.renewal > latest ? c.renewal : latest);
   const paid = history.some((row) => row.period === target);
   const activePaid =
     !c.active || review ? student.currentPayment : history.some((row) => row.period === c.active);
-  const closed = Boolean(c.active && latest && !c.renewal && latest < c.active);
+  const refunded = student.scholarships.some(row => row.period === target && row.refundedAt);
+  const closed = !refunded && Boolean(c.active && latest && !c.renewal && latest < c.active);
   return {
     target,
     activePeriod: c.active,
     activePaid,
     review,
     closed,
+    refunded,
     currentPayment: !c.active || review ? student.currentPayment : paid && !closed,
     renewal: Boolean(latest && latest < target),
     renovacao: history.filter((row) => row.kind === "RENEWAL").length,
@@ -83,13 +89,14 @@ export async function present<T extends { id: string }>(users: T[], period?: str
       ...user,
       ...state,
       period: selected,
+      periodRefunded: row.scholarships.some(s => s.period === selected && s.refundedAt),
       targetPaid: state.currentPayment,
       firstPayment: row.contracts.length > 0,
       _count: row._count,
       currentPayment:
         state.review && selected === c.active
           ? row.currentPayment
-          : row.scholarships.some((s) => s.period === selected),
+          : row.scholarships.some((s) => !s.refundedAt && s.period === selected),
     };
   });
 }
@@ -105,7 +112,7 @@ export function filters(c: Calendar, period?: string) {
   if (!c.active) return legacy;
   const p = validPeriod(period) ? period : c.active;
   const renewal = validPeriod(period) ? period : c.renewal;
-  const confirmed = { confirmedAt: { not: null } };
+  const confirmed = { refundedAt: null, confirmedAt: { not: null } };
   const match = (period: string, kind?: Row["kind"]): Prisma.UserWhereInput => ({
     scholarships: { some: { ...confirmed, period, kind } },
   });
@@ -118,10 +125,10 @@ export function filters(c: Calendar, period?: string) {
           scholarshipReview: false,
           scholarships: {
             some: { ...confirmed, period: { lt: renewal } },
-            none: { ...confirmed, period: { gte: renewal } },
+            none: { confirmedAt: { not: null }, period: { gte: renewal } },
           },
         }
       : { id: { in: [] } },
-    newPending: { scholarshipReview: false, scholarships: { none: confirmed } },
+    newPending: { scholarshipReview: false, scholarships: { none: { confirmedAt: { not: null } } } },
   };
 }

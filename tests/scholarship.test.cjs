@@ -305,3 +305,136 @@ test("campanha e baixa manual usam a chave do painel e recusam acesso sem chave 
     env.NEXT_PUBLIC_ADMIN_KEY = "configured";
   }
 });
+
+test("reembolso manual cancela só o semestre escolhido e preserva o recibo", async () => {
+  const receipt = { period: "2027.1", kind: "RENEWAL", confirmedAt: new Date(), refundedAt: null };
+  const student = {
+    currentPayment: true, scholarshipReview: false,
+    scholarships: [{ period: "2026.2", kind: "ADMISSION" }, receipt],
+  };
+  const state = () => rules.status(student, rules.calendar(settings));
+  const tx = {
+    $queryRaw: async () => [],
+    user: {
+      findUnique: async () => student,
+      update: async ({ data }) => {
+        assert.equal(data.currentPayment, undefined);
+        assert.equal(data.discount, null);
+        assert.equal(data.renovacao, 1);
+      },
+    },
+    scholarshipPeriod: {
+      updateMany: async ({ where, data }) => {
+        assert.equal(where.userId, "student");
+        assert.equal(where.period, receipt.period);
+        assert.equal(where.refundedAt, null);
+        assert.equal(where.confirmedAt.not, null);
+        if (receipt.refundedAt) return { count: 0 };
+        Object.assign(receipt, data);
+        return { count: 1 };
+      },
+      count: async () => 1,
+    },
+  };
+  const service = load("lib/payment-period", {
+    ...modules, "./scholarship": { studentStatus: state },
+    "../services/prisma": { prisma: { $transaction: fn => fn(tx) } },
+  });
+  const route = load("api/admin/refund/route", {
+    "@/app/lib/payment-period": service, "@/app/lib/scholarship": rules,
+  }, { ADMIN_KEY: "key" });
+  const request = (overrides = {}) => route.PUT(new Request("https://example.org", {
+    method: "PUT", body: JSON.stringify({
+      id: "student", period: receipt.period, operator: "Ana", reason: "Pix 123", secret_key: "key", ...overrides,
+    }),
+  }));
+  assert.equal((await request({ secret_key: "invalid" })).status, 403);
+  assert.equal((await request({ reason: " " })).status, 400);
+  assert.equal((await request({ period: "2026.1" })).status, 409);
+  assert.equal((await request()).status, 200);
+  assert.equal((await request()).status, 409);
+  assert.ok(receipt.confirmedAt && receipt.refundedAt);
+  assert.equal(receipt.refundOperator, "Ana");
+  assert.equal(receipt.refundReason, "Pix 123");
+  assert.equal(state().activePaid, true);
+  assert.equal(state().currentPayment, false);
+  assert.equal(state().closed, false);
+  assert.equal(state().renovacao, 0);
+  assert.equal(state().refunded, true);
+  const next = rules.status(student, { active: "2027.1", renewal: null, capture: "2027.2" });
+  assert.equal(next.activePaid, false);
+  assert.equal(next.refunded, true);
+});
+
+test("retomada exige boleto do cancelamento atual e arquiva o recibo uma única vez", async () => {
+  const cpf = "12345678901";
+  const refundedAt = new Date("2026-12-29T12:00:00Z");
+  const row = {
+    id: "s", userId: "student", period: "2026.2", kind: "ADMISSION",
+    confirmedAt: new Date("2026-08-01"), source: "MANUAL", operator: "Ana", reason: "Pix",
+    refundedAt, refundOperator: "Bia", refundReason: "Devolução",
+  };
+  const student = { currentPayment: false, scholarshipReview: false, scholarships: [row] };
+  const state = () => rules.status(student, rules.calendar(settings));
+  const archive = [];
+  const charges = [
+    { id: "old", resumeRefundAt: null },
+    { id: "older", resumeRefundAt: new Date("2026-09-01") },
+  ];
+  const tx = {
+    $queryRaw: async () => [],
+    scholarshipPeriod: {
+      findFirst: async () => null,
+      upsert: async () => ({ ...row }),
+      findFirstOrThrow: async () => row,
+      updateMany: async ({ where, data }) => {
+        if (!where.id || where.refundedAt !== row.refundedAt || where.confirmedAt !== row.confirmedAt)
+          return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    },
+    scholarshipCharge: {
+      findUnique: async ({ where }) => {
+        if (where.openKey) return charges.find(c => c.openKey === where.openKey);
+        return { ...charges.find(c => c.id === where.codigoSolicitacao), scholarship: { ...row, user: { cpf } } };
+      },
+      create: async ({ data }) => {
+        const charge = { id: "new", ...data };
+        charges.push(charge);
+        return charge;
+      },
+      updateMany: async ({ where, data }) => {
+        Object.assign(charges.find(c => c.id === where.id), data);
+        return { count: 1 };
+      },
+      update: async ({ where, data }) => Object.assign(charges.find(c => c.id === where.id), data),
+    },
+    scholarshipRefund: { create: async ({ data }) => archive.push(data) },
+    user: { updateMany: async () => {}, update: async () => ({ id: row.userId }) },
+    paymentPeriod: { create: async () => {} },
+    paymentReview: { deleteMany: async () => {} },
+  };
+  const service = load("lib/payment-period", {
+    ...modules, "./scholarship": { studentStatus: state },
+    "../services/prisma": { prisma: { $transaction: fn => fn(tx) } },
+  });
+  assert.equal(state().target, row.period);
+  const reserve = () => service.reserveCharge(row.userId, row.period, "2027-01-03");
+  const charge = await reserve();
+  assert.equal(charge.resumeRefundAt, refundedAt);
+  assert.equal(await reserve(), null);
+  assert.equal(await service.manualPayment(row.userId, row.period, "Ana", "Pix"), null);
+  for (const id of ["old", "older"]) assert.equal(await service.registerInterPayment(id, cpf), null);
+  assert.equal(state().activePaid, false);
+  assert.equal(state().refunded, true);
+  assert.ok(await service.registerInterPayment("new", cpf));
+  assert.equal(await service.registerInterPayment("new", cpf), null);
+  assert.equal(state().activePaid, true);
+  assert.equal(row.refundedAt, null);
+  assert.equal(row.source, "INTER");
+  assert.equal(row.operator, null);
+  assert.equal(archive.length, 1);
+  assert.equal(archive[0].refundReason, "Devolução");
+  assert.equal(archive[0].operator, "Ana");
+});

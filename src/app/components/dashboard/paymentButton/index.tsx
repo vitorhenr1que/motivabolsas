@@ -74,7 +74,7 @@ export default function PaymentButton({ user, disabled, loading }: PaymentButton
             ) : (
                 <>
                     <PiCreditCardBold />
-                    <span>{user.renewal ? "Renovar para " + user.target : "Ativar minha bolsa"}</span>
+                    <span>{user.refunded ? "Gerar novo boleto" : user.renewal ? "Renovar para " + user.target : "Ativar minha bolsa"}</span>
                 </>
             )}
         </button>

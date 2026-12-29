@@ -46,7 +46,7 @@ export async function POST(req: Request) {
           where: { codigoSolicitacao: code },
           include: { scholarship: true },
         });
-        if (!attempt?.openKey || attempt.scholarship.confirmedAt) continue;
+        if (!attempt?.openKey || (attempt.scholarship.confirmedAt && !attempt.scholarship.refundedAt)) continue;
         const { userId, period } = attempt.scholarship;
         const state = await studentStatus(userId);
         if (state.review || state.closed || state.target !== period || state.currentPayment) continue;

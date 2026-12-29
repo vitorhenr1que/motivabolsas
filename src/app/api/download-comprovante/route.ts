@@ -38,9 +38,9 @@ export async function POST(request: Request) {
     if (state.review || !course || (!state.activePeriod && !state.currentPayment)) return NextResponse.json({ error: "Bolsa sem confirmação." }, { status: 409 });
     const period = state.activePeriod ? (validPeriod(body.period) ? body.period : state.target) : calcularSemestre(new Date());
     const confirmed = !state.activePeriod ? null : await prisma.scholarshipPeriod.findUnique({
-      where: { userId_period: { userId: id, period } }, select: { confirmedAt: true },
+      where: { userId_period: { userId: id, period } }, select: { confirmedAt: true, refundedAt: true },
     });
-    if (state.activePeriod && !confirmed?.confirmedAt) return NextResponse.json({ error: "Semestre não confirmado." }, { status: 409 });
+    if (state.activePeriod && (!confirmed?.confirmedAt || confirmed.refundedAt)) return NextResponse.json({ error: "Semestre não confirmado." }, { status: 409 });
     console.log('Curso: ', course, 'Desconto: ', discount)
     const ies = instituition ?? '';
     const fileId =

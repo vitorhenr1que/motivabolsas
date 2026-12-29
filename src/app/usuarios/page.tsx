@@ -34,6 +34,7 @@ interface UserDataProps {
     name: string,
     phone: string,
     review?: boolean, period?: string, target?: string,
+    periodRefunded?: boolean,
     currentPayment: boolean,
     firstPayment: boolean,
     customerId: string,
@@ -373,7 +374,7 @@ export default function Usuarios() {
                                     <td>{user.phone}</td>
                                     <td>
                                         <span className={`${styles.statusBadge} ${user.currentPayment ? styles.active : styles.inactive}`}>
-                                            {user.review ? "Em revisão" : user.currentPayment ? "Ativo" : "Inativo"} {user.period}
+                                            {user.review ? "Em revisão" : user.periodRefunded ? "Cancelada · Reembolso manual" : user.currentPayment ? "Ativo" : "Inativo"} {user.period}
                                         </span>
                                     </td>
                                     <td>

@@ -165,10 +165,14 @@ model ScholarshipPeriod {
   period String @db.VarChar(6)
   kind ScholarshipKind
   confirmedAt DateTime?
+  refundedAt DateTime?
+  refundOperator String?
+  refundReason String? @db.Text
   source String?
   operator String?
   reason String? @db.Text
   charges ScholarshipCharge[]
+  previousRefunds ScholarshipRefund[]
   @@unique([userId, period])
   @@index([period, confirmedAt])
 }
@@ -178,7 +182,23 @@ enum ScholarshipKind {
   RENEWAL
 }
 
+model ScholarshipRefund {
+  id String @id @default(uuid())
+  scholarshipId String
+  scholarship ScholarshipPeriod @relation(fields:[scholarshipId], references:[id])
+  confirmedAt DateTime
+  source String?
+  operator String?
+  reason String? @db.Text
+  refundedAt DateTime
+  refundOperator String?
+  refundReason String? @db.Text
+  resumedAt DateTime
+  @@unique([scholarshipId, refundedAt])
+}
+
 model ScholarshipCharge {
+  resumeRefundAt DateTime?
   id String @id @default(uuid())
   scholarshipId String
   scholarship ScholarshipPeriod @relation(fields:[scholarshipId], references:[id])

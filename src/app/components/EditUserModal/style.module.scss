@@ -297,3 +297,12 @@
         transform: translate(-50%, -50%) scale(1);
     }
 }
+
+.refundButton {
+    color: #b42318;
+
+    &:hover:not(:disabled) {
+        background: #b42318;
+        border-color: #b42318;
+    }
+}

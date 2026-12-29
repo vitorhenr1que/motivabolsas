@@ -50,9 +50,13 @@ export async function GET(
                 customerId: true,
                 createdAt: true,
                 scholarships: {
-                    where: { source: "MANUAL", confirmedAt: { not: null } },
+                    where: { confirmedAt: { not: null } },
                     orderBy: { confirmedAt: "desc" },
-                    select: { period: true, confirmedAt: true, operator: true, reason: true },
+                    select: {
+                        period: true, confirmedAt: true, source: true, operator: true, reason: true,
+                        refundedAt: true, refundOperator: true, refundReason: true,
+                        previousRefunds: { orderBy: { refundedAt: "desc" } },
+                    },
                 },
                 addresses: {
                     take: 1,
@@ -77,8 +81,11 @@ export async function GET(
             );
         }
 
-        const { scholarships: manualPayments, ...profile } = user;
-        return NextResponse.json((await present([{ ...profile, manualPayments }]))[0]);
+        const { scholarships, ...profile } = user;
+        const payments = scholarships.flatMap(({ previousRefunds, ...payment }) => [
+            payment, ...previousRefunds.map(refund => ({ ...refund, period: payment.period })),
+        ]);
+        return NextResponse.json((await present([{ ...profile, payments }]))[0]);
     } catch (error: any) {
         console.error(`GET /api/usuarios/${id} - ERRO:`, error);
         return NextResponse.json(

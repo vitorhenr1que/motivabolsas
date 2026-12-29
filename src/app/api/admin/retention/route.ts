@@ -56,7 +56,7 @@ export async function POST(request: Request) {
         OR: [
           {
             scholarships: {
-              some: { period, kind: "ADMISSION", confirmedAt: { not: null } },
+              some: { period, kind: "ADMISSION", refundedAt: null, confirmedAt: { not: null } },
             },
           },
           {
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
                 scholarships: {
                   some: {
                     OR: [
-                      { period: previous, confirmedAt: { not: null } },
+                      { period: previous, refundedAt: null, confirmedAt: { not: null } },
                       {
                         period,
                         charges: { some: { codigoSolicitacao: { not: null } } },
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
         phone: true,
         course: true,
         scholarships: {
-          where: { period: { in: [previous, period] } },
+          where: { refundedAt: null, period: { in: [previous, period] } },
           select: {
             period: true,
             kind: true,

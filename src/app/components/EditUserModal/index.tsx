@@ -25,7 +25,9 @@ interface UserProps {
     customerId: string; // Read-only
     createdAt: string | Date; // Read-only
     targetPaid?: boolean; target?: string; review?: boolean; closed?: boolean;
-    manualPayments?: { period: string; confirmedAt: string; operator: string | null; reason: string | null }[];
+    activePeriod?: string;
+    refunded?: boolean;
+    payments?: { source: string | null; refundedAt: string | null; resumedAt?: string; refundOperator: string | null; refundReason: string | null; period: string; confirmedAt: string; operator: string | null; reason: string | null }[];
     currentPayment: boolean; // Status da Bolsa
     firstPayment: boolean; // Contrato Assinado
     renovacao: number;
@@ -123,6 +125,25 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
     };
 
     if (!user) return null;
+
+    const refund = async (period: string) => {
+        const operator = window.prompt("Nome do responsável pelo registro do reembolso")?.trim()
+        if (!operator) return
+        const reason = window.prompt("Informe o motivo, o valor e a referência do comprovante de reembolso de " + period)?.trim()
+        if (!reason) return
+        if (!window.confirm(`Cancelar a bolsa de ${user.name} em ${period}?\n\nConfirme apenas se o dinheiro já foi devolvido. O desconto do cadastro voltará ao padrão do curso. O aluno poderá retomar a bolsa pagando um novo boleto. Nenhuma transferência será feita pelo sistema.`)) return
+        setLoading(true)
+        try {
+            await api.put("admin/refund", { id: user.id, period, operator, reason, secret_key: adminKey })
+            onSuccess()
+            onOpenChange(false)
+            alert("Bolsa de " + period + " cancelada e reembolso registrado.")
+        } catch (error: any) {
+            alert(error.response?.data?.error || "Não foi possível registrar o reembolso.")
+        } finally {
+            setLoading(false)
+        }
+    }
 
     return (
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -265,7 +286,7 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                         </div>
 
                         {user.review ? <p>Histórico em revisão. Confira os comprovantes antes de liberar cobranças.</p> :
-                            user.targetPaid ? <p>Pagamento confirmado para {user.target}.</p> : user.target && !user.closed ? <button type="button" className={styles.manualPaymentButton} disabled={loading} onClick={async () => {
+                            user.refunded ? null : user.targetPaid ? <p>Pagamento confirmado para {user.target}.</p> : user.target && !user.closed ? <button type="button" className={styles.manualPaymentButton} disabled={loading} onClick={async () => {
                                 const operator = window.prompt("Nome do responsável pela baixa")
                                 if (!operator?.trim()) return
                                 const reason = window.prompt("Observação obrigatória da baixa manual de " + user.target + " (justificativa e referência do pagamento)")
@@ -282,8 +303,23 @@ export function EditUserModal({ user, open, onOpenChange, onSuccess, adminKey }:
                                 <PiReceipt size={18} aria-hidden="true" />
                                 <span>Registrar baixa manual de {user.target}</span>
                             </button> : <p>Sem campanha em aberto.</p>}
-                        {user.manualPayments?.map(payment => (
-                            <div className={styles.manualNote} key={payment.period}>
+                        {!user.review && user.payments?.filter(p => !p.refundedAt && user.activePeriod && p.period >= user.activePeriod).map(payment => (
+                            <button key={payment.period} type="button" disabled={loading}
+                                className={`${styles.manualPaymentButton} ${styles.refundButton}`}
+                                onClick={() => refund(payment.period)}>
+                                Cancelar bolsa de {payment.period} e registrar reembolso manual
+                            </button>
+                        ))}
+                        {user.payments?.filter(p => p.refundedAt).map(payment => (
+                            <div className={styles.manualNote} key={payment.period + payment.refundedAt}>
+                                <strong>{payment.resumedAt ? "Bolsa retomada" : "Bolsa cancelada"} · Reembolso manual de {payment.period}</strong>
+                                {payment.resumedAt && <span>Retomada em {new Date(payment.resumedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>}
+                                <span>{payment.refundOperator} · {new Date(payment.refundedAt!).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
+                                <p>{payment.refundReason}</p>
+                            </div>
+                        ))}
+                        {user.payments?.filter(p => p.source === "MANUAL").map(payment => (
+                            <div className={styles.manualNote} key={payment.period + payment.confirmedAt}>
                                 <strong>Baixa manual · {payment.period}</strong>
                                 <span>{payment.operator || "Responsável não informado"} · {new Date(payment.confirmedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</span>
                                 <p>Observação: {payment.reason || "Não informada"}</p>
